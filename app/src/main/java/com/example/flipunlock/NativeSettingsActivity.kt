@@ -71,11 +71,16 @@ class NativeSettingsActivity : Activity() {
         }
         setContentView(root)
         showEntries()
-    }
 
-    @Deprecated("Activity.onBackPressed 已废弃，但这里只需最小实现")
-    override fun onBackPressed() {
-        if (picker) showEntries() else super.onBackPressed()
+        // 返回键：应用列表模式回到设置项列表（不用 onBackPressed —— 会触发
+        // lint GestureBackNavigation 错误，且手势返回本来就不走它）。
+        runCatching {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
+            ) {
+                if (picker) showEntries() else finish()
+            }
+        }
     }
 
     private fun showEntries() {
