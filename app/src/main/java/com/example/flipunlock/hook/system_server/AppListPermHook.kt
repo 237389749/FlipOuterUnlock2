@@ -132,17 +132,19 @@ object AppListPermHook {
         val allow = intent.getBooleanExtra(EXTRA_ALLOW, true)
         val pm = ctx.packageManager
         val appOps = ctx.getSystemService(AppOpsManager::class.java)
-        val uid = pm.getApplicationInfo(pkg, 0).uid
         val mode = if (allow) AppOpsManager.MODE_ALLOWED else AppOpsManager.MODE_IGNORED
 
+        // ⚠️ getApplicationInfo 也必须在系统身份下做：这里跑在调用方（模块自己）的 binder 线程上，
+        //    不清 identity 就是"普通 App 查别人的包"，会被包可见性拦成 NameNotFoundException（实测）。
         val token = Binder.clearCallingIdentity()
         try {
+            val uid = pm.getApplicationInfo(pkg, 0).uid
             val m = setModeMethod ?: return "AppOpsManager.setMode 不存在"
             m.invoke(appOps, OP_GET_INSTALLED_APPS, uid, pkg, mode)
+            log("$TAG: $pkg(uid=$uid) 应用列表权限 → ${if (allow) "allow" else "ignore"}")
         } finally {
             Binder.restoreCallingIdentity(token)
         }
-        log("$TAG: $pkg(uid=$uid) 应用列表权限 → ${if (allow) "allow" else "ignore"}")
         return null
     }
 
