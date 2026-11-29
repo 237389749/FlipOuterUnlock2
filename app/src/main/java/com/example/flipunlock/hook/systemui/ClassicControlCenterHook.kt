@@ -62,6 +62,10 @@ object ClassicControlCenterHook : BaseHook() {
     private const val INTERACTOR =
         "com.miui.systemui.controlcenter.domain.interactor.ControlCenterSettingsInteractor"
 
+    /** 同一个 SystemUI 进程里 `android` 与 `com.android.systemui` 两个 onPackageReady 都会来 → 只装一次 */
+    @Volatile
+    private var installed = false
+
     private const val KEY_FORCE = "force_use_control_panel"
     private const val KEY_USE = "use_control_panel"
     private const val KEY_USER_SET = "user_set_use_control_panel"
@@ -71,14 +75,17 @@ object ClassicControlCenterHook : BaseHook() {
             log("$TAG: DISABLED by persist.flipunlock.ui.classic_cc")
             return
         }
-        // 和 FlashlightHook 一样：LSPosed 只会在 pkg=android 时回调本进程
-        if (param.packageName == "android") {
-            val proc = currentProcessName()
-            if (proc != "com.android.systemui") {
-                log("$TAG: skip, process=$proc")
-                return
-            }
+        // 本 ROM 上 pkg=android 与 pkg=com.android.systemui 两个回调都会来（实测），这里只认 systemui 进程
+        val proc = currentProcessName()
+        if (proc != "com.android.systemui") {
+            log("$TAG: skip pkg=${param.packageName} process=$proc")
+            return
         }
+        if (installed) {
+            log("$TAG: 已安装过，跳过重复回调 pkg=${param.packageName}")
+            return
+        }
+        installed = true
         val cl = processClassLoader(param.classLoader)
 
         // ── ① 仓库构造器 after：字段置 false + 写 settings ──
