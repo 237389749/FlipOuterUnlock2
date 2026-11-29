@@ -58,6 +58,7 @@ object Config {
         "persist.flipunlock.single_outer",
         "persist.flipunlock.ui.qstilemin",
         "persist.flipunlock.ui.qspanelwidth",
+        "persist.flipunlock.ui.classic_cc",
         "persist.flipunlock.ime.navbar",
         "persist.flipunlock.camera.fix",
         "persist.flipunlock.camera.no_mirror",
@@ -276,6 +277,11 @@ object Config {
     val qsTileMinCount: Boolean get() = enabled && raw("persist.flipunlock.ui.qstilemin", true)
     // QSPanelWidthFixHook(横屏控制中心面板宽撑满屏幕)开关
     val qsPanelWidth: Boolean get() = enabled && raw("persist.flipunlock.ui.qspanelwidth", true)
+    // ClassicControlCenterHook(经典二合一控制中心, 2026-11-30)开关 —— unlock2 默认 **true**
+    //   钩 ControlCenterSettingsRepositoryImpl.<init>: forceUseControlCenter=false + 压 settings
+    //   （user_set_use_control_panel=1 时不压）；NoProp 侧同名开关默认 false（属性 4 原生 COMPACT 调优更完整）。
+    //   改开关要重启 SystemUI / 重启手机。详见 refMD Classic_ControlCenter.md
+    val classicControlCenter: Boolean get() = enabled && raw("persist.flipunlock.ui.classic_cc", true)
 
     /** Print all toggle keys and values. */
     fun logConfig() {

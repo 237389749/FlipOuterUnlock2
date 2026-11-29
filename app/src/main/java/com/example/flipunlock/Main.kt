@@ -30,6 +30,7 @@ import com.example.flipunlock.hook.camera.SelfieUnfoldMirrorHook
 import com.example.flipunlock.hook.camera.PreviewOrientationProbe
 import com.example.flipunlock.hook.camera.VideoEncoderMirrorHook
 import com.example.flipunlock.hook.systemui.FlashlightHook
+import com.example.flipunlock.hook.systemui.ClassicControlCenterHook
 import com.example.flipunlock.hook.systemui.AodBrightnessHook
 import com.example.flipunlock.hook.systemui.AodTraceHook
 import com.example.flipunlock.hook.systemui.AodProxFixHook
@@ -68,6 +69,7 @@ class Main : XposedModule() {
         QSTileMinCountFixHook,          // 控制中心编辑磁贴下限解除(12→4) [2026-08-22 v8: 保险6 插件路径 QSRecord.setRemovable→proceed(true) + 保险7/8 Compose 判定与写库拦截]
         QSPanelWidthFixHook,            // 横屏控制中心磁贴布局撑满屏幕宽度 [2026-08-22: hook MainPanelController.updatePanelWidth, HORIZONTAL→(屏宽-中缝)/2]
         FlashlightHook,                 // 外屏手电筒: 跳过"翻开手机"提示, 磁贴直接开关 [2026-11-23 从观察一期转正; 取代旧的 getCurrentState→6 全局 hack]
+        ClassicControlCenterHook,       // [2026-11-30] 经典二合一控制中心: 钩仓库 final 字段 + 压 settings（开关 ui.classic_cc，默认开）
         AodHook,                        // AOD 外屏显示(flip1 only; 内部 gate: flip2 SKIP) [2026-08-15 恢复]
         AodTraceHook,                   // [2026-11-25] AOD 全链路探针(doze 状态+dream 生命周期+循环检测), 只读不改
         AodBrightnessHook,              // [2026-11-25] AOD 亮度日志 + 可选亮度下限(persist.flipunlock.aod.brightness)
