@@ -33,6 +33,7 @@
 - Wallpaper size clamping — `WallpaperFixHook` (flip1 right-side black / flip2 property-layer half-black background)
 
 **Control Center** (systemui)
+- Classic two-in-one control center — `ClassicControlCenterHook` (2026-11-30, **default on**): HyperOS picks the style from the final `forceUseControlCenter` field **or** `use_control_panel > 0`, so the setting alone can't switch it. The hook flips that field on the repository constructor, writes `force_use_control_panel=0` (+ `use_control_panel=0` only when `user_set_use_control_panel != 1`), and re-asserts it in `ControlCenterSettingsInteractor.init`. Reason: the new panel's two 1052px columns do not fit the 1392-wide landscape outer screen (left blank / right clipped). Toggle `persist.flipunlock.ui.classic_cc`.
 - QS tile edit minimum removal — `QSTileMinCountFixHook`: the minus badge is forced on both sides — view (`QSTileItemView.updateRemovable → true`) and record (`QSRecord.removable = true` written on the field after `QSListController` list changes, because `setRemovable` is R8-inlined on OS4) — plus AOSP/Compose fallbacks
 - Landscape control center — `QSPanelWidthFixHook`: when the plugin's two panels (2×1052px + center gap) don't fit the screen, `CommonUtils.getInVerticalMode` is forced true (single panel = portrait layout) and the panel is widened to fill, so the fixed tiles (WiFi/media/brightness/volume) are no longer pushed off-screen
 
@@ -130,6 +131,7 @@ reboot
 | `persist.flipunlock.camera.fix` | true | Camera orientation/black-bars fix |
 | `persist.flipunlock.ui.qstilemin` | true | QS tile edit minimum removal |
 | `persist.flipunlock.ui.qspanelwidth` | true | Landscape panel width fill |
+| `persist.flipunlock.ui.classic_cc` | true | Classic two-in-one control center (`ClassicControlCenterHook`) |
 | `persist.flipunlock.ui.keyguardfix` | true | Keyguard crash-loop guard (flip1) |
 | `persist.flipunlock.identity.tinyscreen` | true | getScreenType/isTinyScreen spoof |
 | `persist.flipunlock.settings.imebottom` | true | Restore 「全面屏键盘优化」 settings entry |
@@ -190,6 +192,7 @@ AGPL-3.0
 - 壁纸尺寸钳制 — `WallpaperFixHook`（flip1 右侧黑 / flip2 属性层背景一半黑）
 
 **控制中心**（systemui）
+- 经典二合一控制中心 — `ClassicControlCenterHook`（2026-11-30，**默认开**）：HyperOS 的样式由启动时算好的 final 字段 `forceUseControlCenter` **或** `use_control_panel > 0` 决定，只改 settings 切不动。本 hook 在仓库构造器里把该字段置 false、写 `force_use_control_panel=0`（**仅当 `user_set_use_control_panel != 1`** 才压 `use_control_panel=0`），并在 `ControlCenterSettingsInteractor.init` 再兜一次。动机：新版双面板（2×1052+中缝）放不进 1392 宽的横屏外屏（左空右切）。开关 `persist.flipunlock.ui.classic_cc`。
 - 磁贴编辑下限解除 — `QSTileMinCountFixHook`：减号显示与点击两侧都兜——视图侧 `QSTileItemView.updateRemovable → true`，记录侧在 `QSListController` 列表变更后直接写 `QSRecord.removable = true`（OS4 上 `setRemovable` 被 R8 内联，setter hook 不生效）+ AOSP/Compose 兜底
 - 横屏控制中心 — `QSPanelWidthFixHook`：插件双面板(2×1052px+中缝)放不下屏宽时，强制 `CommonUtils.getInVerticalMode`→true（退回单面板＝竖屏版式）并把面板撑满，固定磁贴(WiFi/媒体/亮度/音量)不再被挤出屏外
 
@@ -297,6 +300,7 @@ reboot
 | `persist.flipunlock.camera.fix` | true | 相机方向/黑边修复 |
 | `persist.flipunlock.ui.qstilemin` | true | 磁贴编辑下限解除 |
 | `persist.flipunlock.ui.qspanelwidth` | true | 横屏面板宽撑满 |
+| `persist.flipunlock.ui.classic_cc` | true | 经典二合一控制中心（`ClassicControlCenterHook`） |
 | `persist.flipunlock.ui.keyguardfix` | true | 锁屏崩溃兜底（flip1） |
 | `persist.flipunlock.identity.tinyscreen` | true | getScreenType/isTinyScreen 伪装 |
 | `persist.flipunlock.settings.imebottom` | true | 恢复设置「全面屏键盘优化」入口 |
