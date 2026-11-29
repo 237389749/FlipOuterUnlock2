@@ -1,4 +1,4 @@
-package com.example.flipunlock.hook.system_server
+﻿package com.example.flipunlock.hook.system_server
 
 import android.content.ComponentName
 import android.content.Context
@@ -138,7 +138,7 @@ object PermDeclareAutoPassHook {
         //   ManagePermissionsActivityAlias → android.permission.LAUNCH_PERMISSION_SETTINGS
         // 普通 App 调起必被拒（只能 shell/system 进）。这里用 **system_server 自己的 Context**
         // （uid=system、pid=system_server）替调用方发起这一条 start，然后把原始请求吞掉。
-        if (intent.action == ACTION_APP_PERMISSIONS_SETTINGS && !issuingAsSystem.get()) {
+        if (intent.action == ACTION_APP_PERMISSIONS_SETTINGS && issuingAsSystem.get() != true) {
             if (startAsSystem(self, intent, callerPkg, uid)) return 0   // START_SUCCESS
         }
         return proceed()
