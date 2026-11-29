@@ -1,9 +1,10 @@
-package com.example.flipunlock.hook.system_server
+﻿package com.example.flipunlock.hook.system_server
 
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Binder
+import android.os.Process
 import com.example.flipunlock.hook.util.Config
 import com.example.flipunlock.hook.util.hook
 import com.example.flipunlock.hook.util.log
@@ -126,6 +127,20 @@ object PermDeclareAutoPassHook {
         // P2：安全中心其它入口（权限管理 / 隐私 / 存储…）——包已卸载，原目标必然解析失败，
         // 改成 AOSP 页或模块的「原生设置」聚合页，至少点得开。
         if (remap) remapSecurityCenter(intent, callerPkg)
+
+        // AOSP 权限管理器的 alias 被 android.permission.LAUNCH_PERMISSION_SETTINGS（签名级）保护，
+        // 普通 App 调起必被拒（实测 `Permission Denial: … requires android.permission.LAUNCH_PERMISSION_SETTINGS`）。
+        // 这里用系统身份替它发起这一次 start：先清 binder identity（AMS 在方法体里读 getCallingUid()，
+        // 我们的钩子跑在方法体之前），proceed 完再恢复。
+        if (intent.action == ACTION_APP_PERMISSIONS_SETTINGS && uid != Process.SYSTEM_UID) {
+            val token = Binder.clearCallingIdentity()
+            return try {
+                log("$TAG: 用系统身份放行权限管理器（caller=$callerPkg uid=$uid）")
+                proceed()
+            } finally {
+                Binder.restoreCallingIdentity(token)
+            }
+        }
         return proceed()
     }
 
