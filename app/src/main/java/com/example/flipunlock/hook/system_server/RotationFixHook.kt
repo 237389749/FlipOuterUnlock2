@@ -274,11 +274,28 @@ object RotationFixHook {
                     val mode = result as? Int ?: -1
                     if (mode != -1) return@after mode
                     val r = chain.args[0]
+                    val orient = chain.args[1] as? Int ?: -1
+                    // [2026-11-29] 与 MIUI 自己的 skipOverrideFlipOutsideOrientation(MiuiOrientationImpl) 对齐：
+                    //   固定横屏 {LANDSCAPE=0, SENSOR_LANDSCAPE=6, REVERSE_LANDSCAPE=8, USER_LANDSCAPE=11}
+                    //   以及 SENSOR(4) / BEHIND(3) / LOCKED(14) 一律**不转**，保留 app 自己的请求。
+                    //   反例（实测）：鸣潮(com.kurogame.mingchao, UE4 GameActivity) 请求横屏，
+                    //   属性1 下 MIUI 走 `(isDisplayFolded && !isFlipDevice) → return -1`（本来不干预），
+                    //   但这里无条件 -1→3 → ActivityRecord 的 screenOrientation 被写成
+                    //   USER_PORTRAIT(12) → 游戏被按竖屏合成（短边为底）。属性4 原生因为
+                    //   isFixedOrientationLandscape 被 MIUI 自己 skip，所以那边是正常的横屏。
+                    if (orient == 0 || orient == 6 || orient == 8 || orient == 11 ||
+                        orient == 4 || orient == 3 || orient == 14
+                    ) {
+                        log("RotationFix: ↷ getOrientationMode -1 保留（横屏/传感器请求 orient=$orient）")
+                        return@after mode
+                    }
                     val displayId = displayIdOf(r)
                     val pkg = runCatching {
-                        r?.javaClass?.getMethod("getPackageName")?.invoke(r) as? String
+                        val f = r!!.javaClass.getDeclaredField("packageName")
+                        f.isAccessible = true
+                        f.get(r) as? String
                     }.getOrNull()
-                    log("RotationFix: ✓ getOrientationMode -1 → 3 (FLIP_OUTSIDE) pkg=$pkg display=$displayId")
+                    log("RotationFix: ✓ getOrientationMode -1 → 3 (FLIP_OUTSIDE) pkg=$pkg orient=$orient display=$displayId")
                     3
                 })
                 log("RotationFix: ✓ hooked MiuiOrientationImpl.getOrientationMode(ActivityRecord,int) [unconditional]")
