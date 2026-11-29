@@ -4,6 +4,8 @@
 > 2026-08-22 审查更新: 功能清单/架构图/开关表对齐 Main.kt 实际注册状态。
 > 2026-09-24 新增 `ImeBottomSupportHook`: 恢复设置「全面屏键盘优化」入口（国际版硬隐藏）。
 > 2026-09-25 新增 `ImeNavBarFixHook`: 去掉输入法底部 48dp 导航栏（⌄/🌐），键盘贴底。
+> 2026-11-29 新增「原生组件」一批：P1 权限声明放行 / P2 原生设置页 / **P3 应用列表权限页（MIUI appop 10022）**；
+> 另修「属性 1 下横屏游戏变竖屏」（`RotationFixHook` ④ 层对齐 MIUI skip 规则）→ 3.57-unlock2。
 
 **One-liner**: Remove cutout, force fullscreen, unlock rotation, fix control center (tile editing + landscape width), fix camera/volume-key/wallpaper, keep outer-screen AOD.
 
@@ -54,6 +56,18 @@
 
 **Gestures** (miuihome)
 - `SFDeviceGestureHook` — outer-screen swipe-up gesture + gesture-disappear no-op guard
+
+**Native components (2026-11-29, security center removed)**
+
+The user uninstalled `com.miui.securitycenter`; three system features went with it. These hooks/pages give them back:
+
+- `PermDeclareAutoPassHook` (system_server) — `miui.intent.action.SYSTEM_PERMISSION_DECLARE` no longer resolves (Gallery white screen / Weather half-dead). Hooks `ActivityTaskManagerService#startActivityAsUser` (12+13-arg), logs callers by default, optionally redirects to `PermDeclareAutoActivity` (`RESULT_OK`). Toggles `native.perm_declare` / `native.perm_declare.bypass`.
+- **QS tile 「原生设置」 + `NativeSettingsActivity`** — lists the AOSP pages that still work; redirects clicks that targeted the uninstalled security center (`native.sc_remap`), and re-launches the signature-locked `ManagePermissionsActivity` as system.
+- **「应用列表权限」 page (`AppListPermActivity` + `AppListPermHook`, 3.56)** — CN MIUI gates "read installed apps" behind app-op **10022** (`PackageManagerServiceImpl.isAllowedToGetInstalledApps`); apps that only declare `QUERY_ALL_PACKAGES` never show up in any permission UI. The page lists those apps and toggles 10022 (`allow`/`ignore`) through a system_server RPC. Toggle `native.applist`. See refMD `AppList_AppOp_10022.md`.
+
+**Rotation note (3.57)** — the `getOrientationMode` layer (-1→FLIP_OUTSIDE) now **skips fixed-landscape/sensor requests**
+(`0/6/8/11` + `4/3/14`), mirroring MIUI's own `skipOverrideFlipOutsideOrientation`. Before this, landscape games
+(e.g. Wuthering Waves, `sensorLandscape`) were rewritten to `USER_PORTRAIT(12)` on the property-1 setup and rendered portrait.
 
 ### Hook Architecture (aligned with Main.kt, 2026-09-25)
 
@@ -106,6 +120,10 @@ reboot
 | `persist.flipunlock.display.fullscreen` | true | Force fullscreen |
 | `persist.flipunlock.display.aod` | true | Outer-screen AOD |
 | `persist.flipunlock.installer.swap` | true | Default installer -> AOSP (`PackageInstallerSwap`) |
+| `persist.flipunlock.native.perm_declare` | true | Log `SYSTEM_PERMISSION_DECLARE` callers (P1) |
+| `persist.flipunlock.native.perm_declare.bypass` | false | Auto-approve the permission-declare dialog (P1) |
+| `persist.flipunlock.native.sc_remap` | true | Remap intents aimed at the removed security center (P2) |
+| `persist.flipunlock.native.applist` | true | 「应用列表权限」page RPC — read/write MIUI app-op 10022 (P3) |
 | `persist.flipunlock.rotation.fix` | true | Rotation unlock |
 | `persist.flipunlock.volume.keyremap` | true | Volume key rotation direction |
 | `persist.flipunlock.wallpaper.fix` | true | Wallpaper size clamp |
@@ -200,6 +218,24 @@ AGPL-3.0
 **手势**（miuihome）
 - `SFDeviceGestureHook` — 外屏上滑手势 + 手势防消失 no-op
 
+**原生组件（2026-11-29，安全中心卸载后补回）**
+
+用户卸了 `com.miui.securitycenter`，连带三个系统功能：`miui.intent.action.SYSTEM_PERMISSION_DECLARE` 解析失败
+（相册白屏 / 天气半死）、MIUI 设置里的权限/隐私入口失效、「应用列表」权限没有任何 UI。
+
+- `PermDeclareAutoPassHook`（system_server）— 钩 `ActivityTaskManagerService#startActivityAsUser`（12+13 参），
+  默认只记调用方；`native.perm_declare.bypass` 打开后重定向到 `PermDeclareAutoActivity`（立即 `RESULT_OK`）。
+- QS 磁贴「原生设置」+ `NativeSettingsActivity` — 列还能用的 AOSP 页；指向已卸载安全中心的入口改投
+  （`native.sc_remap`）；被签名级权限锁住的「权限管理器」由 system_server 以系统身份重发。
+- 「应用列表权限」页（`AppListPermActivity` + `AppListPermHook`，3.56）— CN 版 MIUI 用 appop **10022**
+  控「读取已安装应用」（`PackageManagerServiceImpl.isAllowedToGetInstalledApps`）；只声明
+  `QUERY_ALL_PACKAGES` 的 app 不会出现在任何权限页。本页列出这些 app，经 system_server RPC 切
+  `allow`/`ignore`。开关 `native.applist`，详见 refMD `AppList_AppOp_10022.md`。
+
+**旋转注记（3.57）** — `getOrientationMode` 那层（-1→FLIP_OUTSIDE）现在**跳过固定横屏/传感器请求**
+（`0/6/8/11` + `4/3/14`），与 MIUI 自己的 `skipOverrideFlipOutsideOrientation` 对齐。改之前，
+横屏游戏（鸣潮，`sensorLandscape`）在属性 1 下会被改写成 `USER_PORTRAIT(12)` 而变竖屏。
+
 ### Hook 架构（对齐 Main.kt，2026-09-25）
 
 ```
@@ -251,6 +287,10 @@ reboot
 | `persist.flipunlock.display.fullscreen` | true | 强制全屏 |
 | `persist.flipunlock.display.aod` | true | 外屏 AOD |
 | `persist.flipunlock.installer.swap` | true | Default installer -> AOSP (`PackageInstallerSwap`) |
+| `persist.flipunlock.native.perm_declare` | true | 记录 `SYSTEM_PERMISSION_DECLARE` 调用方（P1） |
+| `persist.flipunlock.native.perm_declare.bypass` | false | 自动放行权限声明弹窗（P1） |
+| `persist.flipunlock.native.sc_remap` | true | 指向已卸载安全中心的入口改投（P2） |
+| `persist.flipunlock.native.applist` | true | 「应用列表权限」页 RPC：读写 MIUI appop 10022（P3） |
 | `persist.flipunlock.rotation.fix` | true | 旋转解锁 |
 | `persist.flipunlock.volume.keyremap` | true | 音量键方向跟随旋转 |
 | `persist.flipunlock.wallpaper.fix` | true | 壁纸尺寸钳制 |
