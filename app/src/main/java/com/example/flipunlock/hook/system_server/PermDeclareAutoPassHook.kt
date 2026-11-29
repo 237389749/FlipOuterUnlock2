@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Binder
+import android.os.Process
 import android.os.UserHandle
 
 import com.example.flipunlock.hook.util.Config
@@ -155,7 +156,7 @@ object PermDeclareAutoPassHook {
             m.invoke(
                 ctx,
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                UserHandle.SYSTEM
+                UserHandle.getUserHandleForUid(Process.SYSTEM_UID)
             )
             log("$TAG: 以系统身份替 $callerPkg(uid=$uid) 打开权限管理器")
             true
