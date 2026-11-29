@@ -4,7 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Binder
-import android.os.Process
+import android.os.UserHandle
+
 import com.example.flipunlock.hook.util.Config
 import com.example.flipunlock.hook.util.hook
 import com.example.flipunlock.hook.util.log
@@ -59,6 +60,9 @@ object PermDeclareAutoPassHook {
 
     /** 同一 (uid, 目标, extras 规模) 只打一条，避免把 AMS 日志刷爆。 */
     private val logged = ConcurrentHashMap<String, Boolean>()
+
+    /** 防递归：用系统身份发起时，嵌套进来的同一个 start 直接放行不再接管。 */
+    private val issuingAsSystem = ThreadLocal<Boolean>()
 
     fun hook(param: SystemServerStartingParam) {
         if (!Config.permDeclareLog && !Config.permDeclareBypass) {
@@ -128,20 +132,40 @@ object PermDeclareAutoPassHook {
         // 改成 AOSP 页或模块的「原生设置」聚合页，至少点得开。
         if (remap) remapSecurityCenter(intent, callerPkg)
 
-        // AOSP 权限管理器的 alias 被 android.permission.LAUNCH_PERMISSION_SETTINGS（签名级）保护，
-        // 普通 App 调起必被拒（实测 `Permission Denial: … requires android.permission.LAUNCH_PERMISSION_SETTINGS`）。
-        // 这里用系统身份替它发起这一次 start：先清 binder identity（AMS 在方法体里读 getCallingUid()，
-        // 我们的钩子跑在方法体之前），proceed 完再恢复。
-        if (intent.action == ACTION_APP_PERMISSIONS_SETTINGS && uid != Process.SYSTEM_UID) {
-            val token = Binder.clearCallingIdentity()
-            return try {
-                log("$TAG: 用系统身份放行权限管理器（caller=$callerPkg uid=$uid）")
-                proceed()
-            } finally {
-                Binder.restoreCallingIdentity(token)
-            }
+        // AOSP 权限管理器的两个入口都被**签名级权限**锁死：
+        //   ManagePermissionsActivity → android.permission.GRANT_RUNTIME_PERMISSIONS
+        //   ManagePermissionsActivityAlias → android.permission.LAUNCH_PERMISSION_SETTINGS
+        // 普通 App 调起必被拒（只能 shell/system 进）。这里用 **system_server 自己的 Context**
+        // （uid=system、pid=system_server）替调用方发起这一条 start，然后把原始请求吞掉。
+        if (intent.action == ACTION_APP_PERMISSIONS_SETTINGS && !issuingAsSystem.get()) {
+            if (startAsSystem(intent, callerPkg, uid)) return 0   // START_SUCCESS
         }
         return proceed()
+    }
+
+    /** 用系统身份发起一条 startActivity（只用于被签名权限保护的 AOSP 页面）。 */
+    private fun startAsSystem(intent: Intent, callerPkg: String?, uid: Int): Boolean {
+        val ctx = systemContext() ?: return false
+        val token = Binder.clearCallingIdentity()
+        issuingAsSystem.set(true)
+        return try {
+            val m = Context::class.java.getMethod(
+                "startActivityAsUser", Intent::class.java, UserHandle::class.java
+            )
+            m.invoke(
+                ctx,
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                UserHandle.SYSTEM
+            )
+            log("$TAG: 以系统身份替 $callerPkg(uid=$uid) 打开权限管理器")
+            true
+        } catch (t: Throwable) {
+            log("$TAG: 系统身份发起失败: ${t.javaClass.simpleName} ${t.message}")
+            false
+        } finally {
+            issuingAsSystem.remove()
+            Binder.restoreCallingIdentity(token)
+        }
     }
 
     /** 把指向已卸载安全中心的 startActivity 改投到还能用的页面。 */
