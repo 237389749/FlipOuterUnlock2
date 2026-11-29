@@ -52,7 +52,10 @@ object PermDeclareAutoPassHook {
     private const val AUTO_ACTIVITY = "com.example.flipunlock.PermDeclareAutoActivity"
     private const val NATIVE_SETTINGS_ACTIVITY = "com.example.flipunlock.NativeSettingsActivity"
     private const val MANAGE_APPS_PKG = "com.android.settings"
-    private const val MANAGE_APPS_CLASS = "com.android.settings.applications.ManageApplicationsActivity"
+    // 注意：不要用 com.android.settings.applications.ManageApplicationsActivity —— 实测点进去
+    // Settings 进程必崩（FATAL: ApplicationsState.Loader → AppFilter.refreshAppEntryOnRebuild NPE）。
+    // Settings$ManageApplicationsActivity（= android.settings.APPLICATION_SETTINGS）不崩。
+    private const val MANAGE_APPS_CLASS = "com.android.settings.Settings\$ManageApplicationsActivity"
 
     /** 同一 (uid, 目标, extras 规模) 只打一条，避免把 AMS 日志刷爆。 */
     private val logged = ConcurrentHashMap<String, Boolean>()

@@ -29,6 +29,7 @@
              filter 也是必须的：本机没有 filter 的 activity 不注册（见下条注释）。 -->
         <activity
             android:name=".PermDeclareAutoActivity"
+            android:directBootAware="true"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
@@ -60,6 +61,7 @@
              QS 磁贴（NativeSettingsTile）带降级：解析不到就直开 AOSP 特殊应用权限页。 -->
         <activity
             android:name=".NativeSettingsActivity"
+            android:directBootAware="true"
             android:exported="true"
             android:label="@string/native_settings_title">
             <intent-filter>
