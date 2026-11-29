@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Bundle
 import android.os.ResultReceiver
-import android.os.UserHandle
 
 import com.example.flipunlock.hook.util.Config
 import com.example.flipunlock.hook.util.log
@@ -64,6 +63,8 @@ object AppListPermHook {
     const val RES_DISABLED = -1
 
     private const val MODULE_PKG = "com.example.flipunlock"
+    /** `UserHandle.PER_USER_RANGE`：appId = uid % 100000。 */
+    private const val PER_USER_RANGE = 100000
     /** MIUI 自定义 op：允许读取已安装应用列表（AOSP 无此名字，dumpsys 打印成 `MIUIOP(10022)`）。 */
     private const val OP_GET_INSTALLED_APPS = 10022
     private const val PERM_QUERY_ALL = "android.permission.QUERY_ALL_PACKAGES"
@@ -129,7 +130,8 @@ object AppListPermHook {
             for (pi in pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)) {
                 val ai = pi.applicationInfo ?: continue
                 if (!ai.enabled) continue
-                if (UserHandle.getAppId(ai.uid) < 10000) continue
+                // UserHandle.getAppId() 在 SDK 37 已不在可见 API 面（编译期 Unresolved）→ 直接按 AOSP 定义算
+                if (ai.uid % PER_USER_RANGE < 10000) continue
                 val perms = pi.requestedPermissions ?: continue
                 if (perms.none { it == PERM_QUERY_ALL || it == PERM_GET_INSTALLED }) continue
 
