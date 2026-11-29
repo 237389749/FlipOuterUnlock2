@@ -45,10 +45,11 @@
             </intent-filter>
         </service>
 
-        <!-- 「原生设置」聚合页。只由本模块（磁贴/自身）拉起，不对外导出。 -->
+        <!-- 「原生设置」聚合页。exported=true：只列出/打开公开的 AOSP 设置页，没有敏感操作；
+             好处是能直接用 am start 或用快捷方式 App 建桌面图标（磁贴之外的第二个入口）。 -->
         <activity
             android:name=".NativeSettingsActivity"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/native_settings_title" />
 
     </application>
