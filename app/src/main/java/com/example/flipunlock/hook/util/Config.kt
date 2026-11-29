@@ -81,6 +81,7 @@ object Config {
         "persist.flipunlock.native.perm_declare",
         "persist.flipunlock.native.perm_declare.bypass",
         "persist.flipunlock.native.sc_remap",
+        "persist.flipunlock.native.applist",
     )
 
     // Master switch
@@ -263,6 +264,12 @@ object Config {
     //   默认 true（这些 intent 现在 100% 失败，改投只会更好；每次改投都有日志）。
     val nativeScRemap: Boolean
         get() = enabled && raw("persist.flipunlock.native.sc_remap", true)
+    // 「应用列表权限」页的 RPC（2026-11-29）：CN 版 MIUI 用 appop **10022** 决定
+    //   `getInstalledPackages/getInstalledApplications` 能不能读别人的包（appId>=10000 才查，默认拒）。
+    //   安全中心卸载后这个权限没有任何 UI；本开关让 AppListPermHook 在 system_server 侧
+    //   提供"列候选 + 读状态 + 改 op"（模块自己没权限读/写别人的 appops）。纯运行时，默认 true。
+    val nativeAppList: Boolean
+        get() = enabled && raw("persist.flipunlock.native.applist", true)
 
     // UI
     // QSTileMinCountFixHook(控制中心编辑磁贴下限→0)开关

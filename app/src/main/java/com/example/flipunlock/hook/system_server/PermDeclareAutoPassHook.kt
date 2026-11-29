@@ -42,6 +42,10 @@ import java.util.concurrent.ConcurrentHashMap
  * - `persist.flipunlock.native.sc_remap`（默认 **true**）：P2 —— 其它指向已卸载安全中心的
  *   startActivity（MIUI 设置的「权限管理」「隐私」「存储」等）改投：权限类 → AOSP 应用列表
  *   （→ App → 权限），其它 → 模块的「原生设置」聚合页 `NativeSettingsActivity`。
+ * - `persist.flipunlock.native.applist`（默认 **true**）：P3 —— 「应用列表权限」页的 RPC 通道。
+ *   模块发 `com.example.flipunlock.action.APPLIST_QUERY/_SET` 的 intent，这里转发给
+ *   [AppListPermHook]（列表/读状态/改 appop 10022 在那边做完），结果用 `ResultReceiver` 回传，
+ *   原始 start 吞掉。**不新增第二个 `startActivityAsUser` 钩子**——一个方法只挂一次。
  *
  * 都是纯内存态；关掉 + 重启即回原生。日志判据：
  * `PermDeclare: caller=com.miui.gallery uid=10187 target=ComponentInfo{com.miui.securitycenter/…} flags=0x10000 extras=[…]`
@@ -70,8 +74,10 @@ object PermDeclareAutoPassHook {
     private val issuingAsSystem = ThreadLocal<Boolean>()
 
     fun hook(param: SystemServerStartingParam) {
-        if (!Config.permDeclareLog && !Config.permDeclareBypass) {
-            log("$TAG: DISABLED（两个开关都关）")
+        // 「应用列表权限」页的 RPC 也复用本钩子（不新增第二个 startActivityAsUser 钩子）
+        val appList = Config.nativeAppList
+        if (!Config.permDeclareLog && !Config.permDeclareBypass && !appList) {
+            log("$TAG: DISABLED（perm_declare 两个开关都关，且 native.applist=0）")
             return
         }
         safeHook(TAG) {
@@ -108,7 +114,7 @@ object PermDeclareAutoPassHook {
                     log("$TAG: ✓ hooked ${m.name}(${m.parameterTypes.joinToString { it.simpleName }})")
                 }.onFailure { log("$TAG: hook ${m.name}(${m.parameterCount}) 失败: ${it.message}") }
             }
-            log("$TAG: 共 $n 个 startActivityAsUser 重载；bypass=$bypass remap=$remap（securityCenterMissing=$securityCenterMissing）")
+            log("$TAG: 共 $n 个 startActivityAsUser 重载；bypass=$bypass remap=$remap applist=$appList（securityCenterMissing=$securityCenterMissing）")
         }
     }
 
@@ -118,11 +124,20 @@ object PermDeclareAutoPassHook {
      */
     private fun onStart(args: List<Any?>, bypass: Boolean, remap: Boolean, self: Any?, proceed: () -> Any?): Any? {
         val intent = args.firstOrNull { it is Intent } as? Intent ?: return proceed()
+        val callerPkg = args.getOrNull(1) as? String
+        val uid = Binder.getCallingUid()
+
+        // 「应用列表权限」页的 RPC（AppListPermActivity → system_server）：接管并吞掉，
+        // 列表/读状态/改 op 全部在 system_server 做完，结果用 ResultReceiver 回传。
+        // 必须放在下面那一行**之前**：这条 intent 的目标包就是模块自己。
+        if (AppListPermHook.isRpc(intent)) {
+            if (AppListPermHook.handle(contextOf(self), intent, callerPkg, uid)) return 0   // START_SUCCESS
+            return proceed()
+        }
+
         // 已经是我们的目标（12 参钩子改过，13 参是它转调的目标）→ 直接放行，别重复处理/重复打日志
         if (intent.component?.packageName == MODULE_PKG) return proceed()
 
-        val callerPkg = args.getOrNull(1) as? String
-        val uid = Binder.getCallingUid()
 
         if (intent.action == ACTION) {
             val target = intent.component?.flattenToShortString() ?: intent.`package` ?: "-"

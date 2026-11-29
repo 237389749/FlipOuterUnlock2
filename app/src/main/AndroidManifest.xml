@@ -70,6 +70,16 @@
             </intent-filter>
         </activity>
 
+        <!-- 「应用列表权限」页（启用原生组件 · P3，2026-11-29）：
+             列出会读已装应用（QUERY_ALL_PACKAGES / GET_INSTALLED_APPS）的 App，
+             点一下切 MIUI appop 10022。数据由 system_server 的 AppListPermHook 回传。
+             exported=false：只从 NativeSettingsActivity 显式拉起，不需要 filter。 -->
+        <activity
+            android:name=".AppListPermActivity"
+            android:directBootAware="true"
+            android:exported="false"
+            android:label="@string/applist_title" />
+
     </application>
 
 </manifest>

@@ -33,6 +33,7 @@ class NativeSettingsActivity : Activity() {
     private data class Entry(val label: String, val action: String)
 
     private val entries = listOf(
+        Entry("应用列表权限（读取已装应用 · MIUI appop 10022）", APP_LIST),
         Entry("权限管理（按权限：电话/短信/麦克风…）", PERM_MANAGER),
         Entry("权限管理 · 选应用 → 权限", PICK_APP),
         Entry("特殊应用权限（悬浮窗/无障碍/通知使用权…）", "android.settings.SPECIAL_ACCESS_SETTINGS"),
@@ -93,6 +94,10 @@ class NativeSettingsActivity : Activity() {
             when (val action = entries[pos].action) {
                 PICK_APP -> showApps()
                 PERM_MANAGER -> launchPermManager()
+                APP_LIST -> startActivity(
+                    Intent(this, AppListPermActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
                 else -> launch(action)
             }
         }
@@ -170,6 +175,8 @@ class NativeSettingsActivity : Activity() {
     /** 列表里的 ✓/✗：特殊项按各自的真实 intent 判断。 */
     private fun resolvable(action: String): Boolean = when (action) {
         PICK_APP -> true
+        // 本模块自己的页面，一定能起（真数据要 system_server 的 hook 接管，见 AppListPermHook）
+        APP_LIST -> true
         PERM_MANAGER -> runCatching {
             packageManager.resolveActivity(
                 Intent(ACTION_MANAGE_PERMISSIONS).setComponent(ComponentName(PC_PKG, PC_PERM_ACTIVITY)),
@@ -184,6 +191,7 @@ class NativeSettingsActivity : Activity() {
     companion object {
         private const val PICK_APP = "@pick_app"
         private const val PERM_MANAGER = "@perm_manager"
+        private const val APP_LIST = "@app_list"
         // AOSP 权限管理器唯一公开入口（alias 的 filter action）
         private const val ACTION_MANAGE_PERMISSIONS = "android.intent.action.MANAGE_PERMISSIONS"
         private const val PC_PKG = "com.android.permissioncontroller"

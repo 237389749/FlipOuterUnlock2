@@ -6,6 +6,7 @@
 # "Activity class {com.example.flipunlock/...PermDeclareAutoActivity} does not exist"）。
 -keep class com.example.flipunlock.PermDeclareAutoActivity { *; }
 -keep class com.example.flipunlock.NativeSettingsActivity { *; }
+-keep class com.example.flipunlock.AppListPermActivity { *; }
 -keep class com.example.flipunlock.NativeSettingsTile { *; }
 -keep class com.example.flipunlock.CameraSettingsTile { *; }
 
