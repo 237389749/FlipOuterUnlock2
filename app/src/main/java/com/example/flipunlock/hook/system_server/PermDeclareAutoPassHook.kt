@@ -1,4 +1,4 @@
-﻿package com.example.flipunlock.hook.system_server
+package com.example.flipunlock.hook.system_server
 
 import android.content.ComponentName
 import android.content.Context
@@ -57,7 +57,11 @@ object PermDeclareAutoPassHook {
     // 权限类入口 → AOSP「权限管理器」（按权限列：电话/短信/麦克风…，可点进去改授权）。
     // 只认 alias 的隐式 action：ManagePermissionsActivity 本身 exported=false，直接指定组件会被
     // Permission Denial 拒掉（实测），而显式 action=MANAGE_PERMISSIONS 又走不到 alias。
-    private const val ACTION_APP_PERMISSIONS_SETTINGS = "android.settings.APP_PERMISSIONS_SETTINGS"
+    private val PERM_ACTIONS = setOf(
+        "android.intent.action.MANAGE_PERMISSIONS",
+        "android.settings.APP_PERMISSIONS_SETTINGS",
+        "android.intent.action.MANAGE_PERMISSION_APPS"
+    )
 
     /** 同一 (uid, 目标, extras 规模) 只打一条，避免把 AMS 日志刷爆。 */
     private val logged = ConcurrentHashMap<String, Boolean>()
@@ -138,7 +142,7 @@ object PermDeclareAutoPassHook {
         //   ManagePermissionsActivityAlias → android.permission.LAUNCH_PERMISSION_SETTINGS
         // 普通 App 调起必被拒（只能 shell/system 进）。这里用 **system_server 自己的 Context**
         // （uid=system、pid=system_server）替调用方发起这一条 start，然后把原始请求吞掉。
-        if (intent.action == ACTION_APP_PERMISSIONS_SETTINGS && issuingAsSystem.get() != true) {
+        if (intent.action in PERM_ACTIONS && issuingAsSystem.get() != true) {
             if (startAsSystem(self, intent, callerPkg, uid)) return 0   // START_SUCCESS
         }
         return proceed()
@@ -206,13 +210,17 @@ object PermDeclareAutoPassHook {
                 act.contains("PERM", true)
         val before = comp?.flattenToShortString() ?: pkg
         if (permish) {
-            // AOSP 权限管理器：**只能走 alias 的隐式 action**。
-            // - 直接 setComponent 到 ManagePermissionsActivity 会被拒：它 exported=false
-            //   （实测 `Permission Denial: starting Intent { act=…MANAGE_PERMISSIONS … ManagePermissionsActivity }`）；
-            // - 又不允许 action 为 null（onCreate 里 action.hashCode() NPE）。
-            // ⇒ action = android.settings.APP_PERMISSIONS_SETTINGS（alias filter），并把原 target 清掉。
-            intent.action = ACTION_APP_PERMISSIONS_SETTINGS
-            intent.component = null
+            // AOSP 权限管理器（"按权限"那一页 = 电话/短信/麦克风… 每个显示已授权数量）：
+            //   action = android.intent.action.MANAGE_PERMISSIONS + 主 Activity。
+            // 这一页要求签名级 GRANT_RUNTIME_PERMISSIONS，普通 App 起不来 →
+            // onStart 里会用 system 身份重发（见 startAsSystem）。
+            // ⚠️ 不要用 alias 的 android.settings.APP_PERMISSIONS_SETTINGS：那条是"按应用"的
+            //    （页面会报 `Missing mandatory argument EXTRA_PACKAGE_NAME`，实测）。
+            intent.action = "android.intent.action.MANAGE_PERMISSIONS"
+            intent.component = ComponentName(
+                "com.android.permissioncontroller",
+                "com.android.permissioncontroller.permission.ui.ManagePermissionsActivity"
+            )
             intent.`package` = null
             intent.data = null
         } else {

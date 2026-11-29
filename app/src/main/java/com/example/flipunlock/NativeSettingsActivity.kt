@@ -1,6 +1,7 @@
-﻿package com.example.flipunlock
+package com.example.flipunlock
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -98,25 +99,28 @@ class NativeSettingsActivity : Activity() {
     }
 
     /**
-     * AOSP「权限管理器」（按权限看/改）。
+     * AOSP「权限管理器」（按权限看/改：电话/短信/麦克风… 每个显示"已授权给 N 个应用"）。
      *
-     * 两个坑叠在一起，缺一个都不行：
-     * 1. **不能带组件**：`ManagePermissionsActivity` 本身 **exported=false**，第三方 App 用
-     *    `-n`/setComponent 启动会 `Permission Denial`（shell 能开只是因为 uid 2000 例外）。
-     * 2. **必须带 action**：`onCreate` 里 `action2 = getIntent().getAction(); action2.hashCode()`，
-     *    纯组件启动时 action 为 null → NPE（`ManagePermissionsActivity.java:165`）。
+     * 这一页被**签名级权限**保护，本模块自己起不来：
+     * - `ManagePermissionsActivity` 要求 `android.permission.GRANT_RUNTIME_PERMISSIONS`
+     * - alias `ManagePermissionsActivityAlias` 要求 `android.permission.LAUNCH_PERMISSION_SETTINGS`
+     * - 且 action 不能为 null（onCreate 里 `action2.hashCode()` 会 NPE）
      *
-     * 唯一公开入口是 alias `ManagePermissionsActivityAlias`（filter = `android.settings.APP_PERMISSIONS_SETTINGS`
-     * + CATEGORY_DEFAULT），所以这里**只用隐式 action**，由系统解析到 alias。
+     * 所以这里只负责"发一个标准 intent"，真正的启动由
+     * [com.example.flipunlock.hook.system_server.PermDeclareAutoPassHook] 在 system_server 里
+     * 用系统身份重发（见 `startAsSystem`）。
+     *
+     * ⚠️ 用 `MANAGE_PERMISSIONS`（按权限）；`APP_PERMISSIONS_SETTINGS`（alias）是"按应用"的，
+     * 打开会报 `Missing mandatory argument EXTRA_PACKAGE_NAME`。
      */
     private fun launchPermManager() {
         runCatching {
             startActivity(
-                Intent(ACTION_APP_PERMISSIONS_SETTINGS)
-                    .addCategory(Intent.CATEGORY_DEFAULT)
+                Intent(ACTION_MANAGE_PERMISSIONS)
+                    .setComponent(ComponentName(PC_PKG, PC_PERM_ACTIVITY))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-        }.onFailure { toast("打不开：$ACTION_APP_PERMISSIONS_SETTINGS") }
+        }.onFailure { toast("打不开：$ACTION_MANAGE_PERMISSIONS") }
     }
 
     private fun showApps() {
@@ -168,7 +172,7 @@ class NativeSettingsActivity : Activity() {
         PICK_APP -> true
         PERM_MANAGER -> runCatching {
             packageManager.resolveActivity(
-                Intent(ACTION_APP_PERMISSIONS_SETTINGS).addCategory(Intent.CATEGORY_DEFAULT),
+                Intent(ACTION_MANAGE_PERMISSIONS).setComponent(ComponentName(PC_PKG, PC_PERM_ACTIVITY)),
                 0
             ) != null
         }.getOrDefault(false)
@@ -181,6 +185,8 @@ class NativeSettingsActivity : Activity() {
         private const val PICK_APP = "@pick_app"
         private const val PERM_MANAGER = "@perm_manager"
         // AOSP 权限管理器唯一公开入口（alias 的 filter action）
-        private const val ACTION_APP_PERMISSIONS_SETTINGS = "android.settings.APP_PERMISSIONS_SETTINGS"
+        private const val ACTION_MANAGE_PERMISSIONS = "android.intent.action.MANAGE_PERMISSIONS"
+        private const val PC_PKG = "com.android.permissioncontroller"
+        private const val PC_PERM_ACTIVITY = "com.android.permissioncontroller.permission.ui.ManagePermissionsActivity"
     }
 }
