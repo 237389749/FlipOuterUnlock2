@@ -51,11 +51,10 @@ object PermDeclareAutoPassHook {
     private const val MODULE_PKG = "com.example.flipunlock"
     private const val AUTO_ACTIVITY = "com.example.flipunlock.PermDeclareAutoActivity"
     private const val NATIVE_SETTINGS_ACTIVITY = "com.example.flipunlock.NativeSettingsActivity"
-    // 权限类入口 → AOSP「权限管理器」（按权限列：电话/短信/麦克风…，可点进去改授权）
-    private const val PC_PKG = "com.android.permissioncontroller"
-    private const val PC_PERM_ACTIVITY =
-        "com.android.permissioncontroller.permission.ui.ManagePermissionsActivity"
-    private const val ACTION_MANAGE_PERMISSIONS = "android.intent.action.MANAGE_PERMISSIONS"
+    // 权限类入口 → AOSP「权限管理器」（按权限列：电话/短信/麦克风…，可点进去改授权）。
+    // 只认 alias 的隐式 action：ManagePermissionsActivity 本身 exported=false，直接指定组件会被
+    // Permission Denial 拒掉（实测），而显式 action=MANAGE_PERMISSIONS 又走不到 alias。
+    private const val ACTION_APP_PERMISSIONS_SETTINGS = "android.settings.APP_PERMISSIONS_SETTINGS"
 
     /** 同一 (uid, 目标, extras 规模) 只打一条，避免把 AMS 日志刷爆。 */
     private val logged = ConcurrentHashMap<String, Boolean>()
@@ -141,10 +140,15 @@ object PermDeclareAutoPassHook {
                 act.contains("PERM", true)
         val before = comp?.flattenToShortString() ?: pkg
         if (permish) {
-            // AOSP 权限管理器：**必须带 action**，否则 ManagePermissionsActivity.onCreate 里
-            // action.hashCode() 直接 NPE（纯组件启动就是这个坑）
-            intent.action = ACTION_MANAGE_PERMISSIONS
-            intent.component = ComponentName(PC_PKG, PC_PERM_ACTIVITY)
+            // AOSP 权限管理器：**只能走 alias 的隐式 action**。
+            // - 直接 setComponent 到 ManagePermissionsActivity 会被拒：它 exported=false
+            //   （实测 `Permission Denial: starting Intent { act=…MANAGE_PERMISSIONS … ManagePermissionsActivity }`）；
+            // - 又不允许 action 为 null（onCreate 里 action.hashCode() NPE）。
+            // ⇒ action = android.settings.APP_PERMISSIONS_SETTINGS（alias filter），并把原 target 清掉。
+            intent.action = ACTION_APP_PERMISSIONS_SETTINGS
+            intent.component = null
+            intent.`package` = null
+            intent.data = null
         } else {
             intent.component = ComponentName(MODULE_PKG, NATIVE_SETTINGS_ACTIVITY)
         }

@@ -1,7 +1,6 @@
-package com.example.flipunlock
+﻿package com.example.flipunlock
 
 import android.app.Activity
-import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -99,20 +98,25 @@ class NativeSettingsActivity : Activity() {
     }
 
     /**
-     * AOSP「权限管理器」（按权限看/改）：`MANAGE_PERMISSIONS` + 组件。
+     * AOSP「权限管理器」（按权限看/改）。
      *
-     * ⚠️ **必须带 action**：`ManagePermissionsActivity.onCreate` 里
-     * `action2 = getIntent().getAction(); action2.hashCode()` —— 用纯组件启动时 action 为 null，
-     * 直接 NPE（实测 `ManagePermissionsActivity.java:165`）。带 action 就正常，页面标题「权限管理器」。
+     * 两个坑叠在一起，缺一个都不行：
+     * 1. **不能带组件**：`ManagePermissionsActivity` 本身 **exported=false**，第三方 App 用
+     *    `-n`/setComponent 启动会 `Permission Denial`（shell 能开只是因为 uid 2000 例外）。
+     * 2. **必须带 action**：`onCreate` 里 `action2 = getIntent().getAction(); action2.hashCode()`，
+     *    纯组件启动时 action 为 null → NPE（`ManagePermissionsActivity.java:165`）。
+     *
+     * 唯一公开入口是 alias `ManagePermissionsActivityAlias`（filter = `android.settings.APP_PERMISSIONS_SETTINGS`
+     * + CATEGORY_DEFAULT），所以这里**只用隐式 action**，由系统解析到 alias。
      */
     private fun launchPermManager() {
         runCatching {
             startActivity(
-                Intent(ACTION_MANAGE_PERMISSIONS)
-                    .setComponent(ComponentName(PC_PKG, PC_PERM_ACTIVITY))
+                Intent(ACTION_APP_PERMISSIONS_SETTINGS)
+                    .addCategory(Intent.CATEGORY_DEFAULT)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-        }.onFailure { toast("打不开：$ACTION_MANAGE_PERMISSIONS") }
+        }.onFailure { toast("打不开：$ACTION_APP_PERMISSIONS_SETTINGS") }
     }
 
     private fun showApps() {
@@ -164,7 +168,7 @@ class NativeSettingsActivity : Activity() {
         PICK_APP -> true
         PERM_MANAGER -> runCatching {
             packageManager.resolveActivity(
-                Intent(ACTION_MANAGE_PERMISSIONS).setComponent(ComponentName(PC_PKG, PC_PERM_ACTIVITY)),
+                Intent(ACTION_APP_PERMISSIONS_SETTINGS).addCategory(Intent.CATEGORY_DEFAULT),
                 0
             ) != null
         }.getOrDefault(false)
@@ -176,8 +180,7 @@ class NativeSettingsActivity : Activity() {
     companion object {
         private const val PICK_APP = "@pick_app"
         private const val PERM_MANAGER = "@perm_manager"
-        private const val ACTION_MANAGE_PERMISSIONS = "android.intent.action.MANAGE_PERMISSIONS"
-        private const val PC_PKG = "com.android.permissioncontroller"
-        private const val PC_PERM_ACTIVITY = "com.android.permissioncontroller.permission.ui.ManagePermissionsActivity"
+        // AOSP 权限管理器唯一公开入口（alias 的 filter action）
+        private const val ACTION_APP_PERMISSIONS_SETTINGS = "android.settings.APP_PERMISSIONS_SETTINGS"
     }
 }
