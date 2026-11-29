@@ -1,6 +1,7 @@
 package com.example.flipunlock
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -32,6 +33,7 @@ class NativeSettingsActivity : Activity() {
     private data class Entry(val label: String, val action: String)
 
     private val entries = listOf(
+        Entry("权限管理（按权限：电话/短信/麦克风…）", PERM_MANAGER),
         Entry("权限管理 · 选应用 → 权限", PICK_APP),
         Entry("特殊应用权限（悬浮窗/无障碍/通知使用权…）", "android.settings.SPECIAL_ACCESS_SETTINGS"),
         Entry("隐私仪表盘", "android.settings.PRIVACY_SETTINGS"),
@@ -85,12 +87,32 @@ class NativeSettingsActivity : Activity() {
 
     private fun showEntries() {
         picker = false
-        val rows = entries.map { (if (resolve(it.action) != null) "✓  " else "✗  ") + it.label }
+        val rows = entries.map { (if (resolvable(it.action)) "✓  " else "✗  ") + it.label }
         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, rows)
         list.setOnItemClickListener { _, _, pos, _ ->
-            val e = entries[pos]
-            if (e.action == PICK_APP) showApps() else launch(e.action)
+            when (val action = entries[pos].action) {
+                PICK_APP -> showApps()
+                PERM_MANAGER -> launchPermManager()
+                else -> launch(action)
+            }
         }
+    }
+
+    /**
+     * AOSP「权限管理器」（按权限看/改）：`MANAGE_PERMISSIONS` + 组件。
+     *
+     * ⚠️ **必须带 action**：`ManagePermissionsActivity.onCreate` 里
+     * `action2 = getIntent().getAction(); action2.hashCode()` —— 用纯组件启动时 action 为 null，
+     * 直接 NPE（实测 `ManagePermissionsActivity.java:165`）。带 action 就正常，页面标题「权限管理器」。
+     */
+    private fun launchPermManager() {
+        runCatching {
+            startActivity(
+                Intent(ACTION_MANAGE_PERMISSIONS)
+                    .setComponent(ComponentName(PC_PKG, PC_PERM_ACTIVITY))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure { toast("打不开：$ACTION_MANAGE_PERMISSIONS") }
     }
 
     private fun showApps() {
@@ -137,9 +159,25 @@ class NativeSettingsActivity : Activity() {
     private fun resolve(action: String): Any? =
         runCatching { packageManager.resolveActivity(Intent(action), 0) }.getOrNull()
 
+    /** 列表里的 ✓/✗：特殊项按各自的真实 intent 判断。 */
+    private fun resolvable(action: String): Boolean = when (action) {
+        PICK_APP -> true
+        PERM_MANAGER -> runCatching {
+            packageManager.resolveActivity(
+                Intent(ACTION_MANAGE_PERMISSIONS).setComponent(ComponentName(PC_PKG, PC_PERM_ACTIVITY)),
+                0
+            ) != null
+        }.getOrDefault(false)
+        else -> resolve(action) != null
+    }
+
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     companion object {
         private const val PICK_APP = "@pick_app"
+        private const val PERM_MANAGER = "@perm_manager"
+        private const val ACTION_MANAGE_PERMISSIONS = "android.intent.action.MANAGE_PERMISSIONS"
+        private const val PC_PKG = "com.android.permissioncontroller"
+        private const val PC_PERM_ACTIVITY = "com.android.permissioncontroller.permission.ui.ManagePermissionsActivity"
     }
 }

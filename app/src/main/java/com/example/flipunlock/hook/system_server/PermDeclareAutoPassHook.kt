@@ -51,11 +51,11 @@ object PermDeclareAutoPassHook {
     private const val MODULE_PKG = "com.example.flipunlock"
     private const val AUTO_ACTIVITY = "com.example.flipunlock.PermDeclareAutoActivity"
     private const val NATIVE_SETTINGS_ACTIVITY = "com.example.flipunlock.NativeSettingsActivity"
-    private const val MANAGE_APPS_PKG = "com.android.settings"
-    // 注意：不要用 com.android.settings.applications.ManageApplicationsActivity —— 实测点进去
-    // Settings 进程必崩（FATAL: ApplicationsState.Loader → AppFilter.refreshAppEntryOnRebuild NPE）。
-    // Settings$ManageApplicationsActivity（= android.settings.APPLICATION_SETTINGS）不崩。
-    private const val MANAGE_APPS_CLASS = "com.android.settings.Settings\$ManageApplicationsActivity"
+    // 权限类入口 → AOSP「权限管理器」（按权限列：电话/短信/麦克风…，可点进去改授权）
+    private const val PC_PKG = "com.android.permissioncontroller"
+    private const val PC_PERM_ACTIVITY =
+        "com.android.permissioncontroller.permission.ui.ManagePermissionsActivity"
+    private const val ACTION_MANAGE_PERMISSIONS = "android.intent.action.MANAGE_PERMISSIONS"
 
     /** 同一 (uid, 目标, extras 规模) 只打一条，避免把 AMS 日志刷爆。 */
     private val logged = ConcurrentHashMap<String, Boolean>()
@@ -139,14 +139,19 @@ object PermDeclareAutoPassHook {
         val act = intent.action ?: ""
         val permish = cls.contains("ermission", true) || cls.contains("permcenter", true) ||
                 act.contains("PERM", true)
-        val target = if (permish) ComponentName(MANAGE_APPS_PKG, MANAGE_APPS_CLASS)
-        else ComponentName(MODULE_PKG, NATIVE_SETTINGS_ACTIVITY)
         val before = comp?.flattenToShortString() ?: pkg
-        intent.component = target
-        val key = "remap|$before|${target.flattenToShortString()}"
+        if (permish) {
+            // AOSP 权限管理器：**必须带 action**，否则 ManagePermissionsActivity.onCreate 里
+            // action.hashCode() 直接 NPE（纯组件启动就是这个坑）
+            intent.action = ACTION_MANAGE_PERMISSIONS
+            intent.component = ComponentName(PC_PKG, PC_PERM_ACTIVITY)
+        } else {
+            intent.component = ComponentName(MODULE_PKG, NATIVE_SETTINGS_ACTIVITY)
+        }
+        val key = "remap|$before|${intent.component?.flattenToShortString()}"
         if (logged.putIfAbsent(key, true) == null) {
             log(
-                "$TAG: 安全中心入口改投 $before → ${target.flattenToShortString()}" +
+                "$TAG: 安全中心入口改投 $before → ${intent.component?.flattenToShortString()}" +
                         "（caller=$callerPkg action=$act）"
             )
         }
