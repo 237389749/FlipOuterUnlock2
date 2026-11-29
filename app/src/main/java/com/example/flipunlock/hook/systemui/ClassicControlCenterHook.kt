@@ -160,11 +160,13 @@ object ClassicControlCenterHook : BaseHook() {
         }
         val userSet = Settings.System.getInt(cr, KEY_USER_SET, 0)
         val use = Settings.System.getInt(cr, KEY_USE, -1)
-        if (userSet != 1 && use != 0) {
-            Settings.System.putInt(cr, KEY_USE, 0)
-            log("$TAG: settings $KEY_USE $use→0（user_set=$userSet）")
-        } else {
-            log("$TAG: settings 保持 $KEY_USE=$use（user_set=$userSet，用户选过就不压）")
+        when {
+            use == 0 -> log("$TAG: settings $KEY_USE 已是 0")
+            userSet == 1 -> log("$TAG: settings 保持 $KEY_USE=$use（user_set=1，用户选过就不压）")
+            else -> {
+                Settings.System.putInt(cr, KEY_USE, 0)
+                log("$TAG: settings $KEY_USE $use→0（user_set=$userSet）")
+            }
         }
     }
 }
