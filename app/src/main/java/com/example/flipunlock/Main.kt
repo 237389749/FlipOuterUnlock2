@@ -17,6 +17,7 @@ import com.example.flipunlock.hook.system_server.PackageInstallerSwap
 import com.example.flipunlock.hook.system_server.AodFullAodPinHook
 import com.example.flipunlock.hook.system_server.DisplayStateHook
 import com.example.flipunlock.hook.system_server.ThirdPartyDisplayRotationHook
+import com.example.flipunlock.hook.system_server.PermDeclareAutoPassHook
 import com.example.flipunlock.hook.system_server.Flip2CutoutLetterboxHook
 import com.example.flipunlock.hook.system_server.RotationFixHook
 import com.example.flipunlock.hook.system_server.VolumeKeyRemapFixHook
@@ -128,6 +129,11 @@ class Main : XposedModule() {
         //   在显示信息出站口对第三方 App 返回 (rotation + installOrientation) mod 4 的副本；
         //   系统相机/SystemUI/桌面等 DENY 包不动。见 refMD Camera.md §13.12。
         ThirdPartyDisplayRotationHook.hook(param)
+        // [2026-11-29] 启用原生组件 · P1：安全中心卸载后「系统应用权限声明」弹窗失效
+        //   （相册白屏 / 天气半死）。钩 AMS#startActivityAsUser：默认只记调用方日志
+        //   （persist.flipunlock.native.perm_declare），打开 .bypass 才把该 intent 重定向到
+        //   PermDeclareAutoActivity（立即 RESULT_OK）。见 find/hook_points_checklist.md §P1。
+        PermDeclareAutoPassHook.hook(param)
         PackageInstallerSwap.hook(param)   // [2026-11-25] 默认安装器换 AOSP: 状态层 + 路由层 (find/installer_swap_spec.md)
         ImmersiveStatusBar.hook(param)       // [2026-11-23] 外屏默认沉浸: 状态栏 114px 让给应用(forced-hide 通道)
         AppFullscreen.hook(param)          // size-compat 禁用(保留,全屏相关)

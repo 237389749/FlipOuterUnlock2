@@ -13,6 +13,8 @@ package com.example.flipunlock.hook.util
  *   persist.flipunlock.display.cutout         # 去挖孔
  *   persist.flipunlock.display.fullscreen     # 去 size-compat letterbox
  *   persist.flipunlock.display.thirdparty_rotation # 第三方 App 外屏取景翻转 180° 补正
+ *   persist.flipunlock.native.perm_declare      # 启用原生组件 P1：记录「权限声明」调用方（默认开）
+ *   persist.flipunlock.native.perm_declare.bypass # 同上，改成自动放行（默认关）
  *   persist.flipunlock.rotation.fix           # 旋转解除
  *   persist.flipunlock.volume.keyremap        # 音量键跟随旋转
  *   persist.flipunlock.wallpaper.fix          # 壁纸尺寸钳制
@@ -76,6 +78,8 @@ object Config {
         "persist.flipunlock.blur.probe",
         "persist.flipunlock.blur.stab",
         "persist.flipunlock.wallpaper.exact",
+        "persist.flipunlock.native.perm_declare",
+        "persist.flipunlock.native.perm_declare.bypass",
     )
 
     // Master switch
@@ -239,6 +243,19 @@ object Config {
     //   2026-09-25 新增: framework NavigationBarController$Impl 在 IME 窗口底部装 48dp NavigationBarFrame
     //   (dimen navigation_bar_frame_height)。需 scope 勾选输入法包(见 targetPackages)
     val imeNavBarFix: Boolean get() = enabled && raw("persist.flipunlock.ime.navbar", true)
+
+    // ── 启用原生组件（2026-11-29）────────────────────────────────────────────────
+    // P1: `com.miui.securitycenter` 被卸载后，系统应用首次启动/大版本更新时拉的
+    //   «系统应用权限声明» 弹窗（miui.intent.action.SYSTEM_PERMISSION_DECLARE）解析失败 →
+    //   相册白屏、天气半死。钩 ActivityTaskManagerService#startActivityAsUser 收集调用方。
+    //   第一版**只记日志**（默认），拿到真实受害者清单后再决定是否放行。
+    val permDeclareLog: Boolean
+        get() = enabled && raw("persist.flipunlock.native.perm_declare", true)
+    // 真放行：把该 intent 重定向到模块自己的 PermDeclareAutoActivity（立即 RESULT_OK）。
+    //   ⚠️ 等于**代用户同意隐私声明**，是实质性行为改变 → 默认 **false**。
+    //   安全中心若装回来，本开关自动不生效（保持原生弹窗）。
+    val permDeclareBypass: Boolean
+        get() = enabled && raw("persist.flipunlock.native.perm_declare.bypass", false)
 
     // UI
     // QSTileMinCountFixHook(控制中心编辑磁贴下限→0)开关

@@ -20,6 +20,18 @@
             </intent-filter>
         </service>
 
+        <!-- 「系统应用权限声明」代答 Activity（启用原生组件 · P1，2026-11-29）。
+             由 PermDeclareAutoPassHook 在 system_server 侧把
+             miui.intent.action.SYSTEM_PERMISSION_DECLARE 重定向到这里；
+             立即 setResult(RESULT_OK)+finish()，无 UI。
+             exported=true 是必须的：发起方是别的应用（按调用方 uid 校验）。 -->
+        <activity
+            android:name=".PermDeclareAutoActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
     </application>
 
 </manifest>
