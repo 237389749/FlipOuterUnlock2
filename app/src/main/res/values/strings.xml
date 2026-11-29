@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">FlipOuterUnlock</string>
     <string name="tile_camera_settings">相机设置</string>
+    <string name="tile_native_settings">原生设置</string>
+    <string name="native_settings_title">原生设置（AOSP）</string>
+    <string name="native_settings_hint">点一项直接进 AOSP 原生页；✓ = 能打开，✗ = 这台机器上解析不到。\n卸掉安全中心后失效的 MIUI 入口，可用这里的页面替代（权限：特殊应用权限 / 应用列表 → App → 权限）。</string>
 </resources>

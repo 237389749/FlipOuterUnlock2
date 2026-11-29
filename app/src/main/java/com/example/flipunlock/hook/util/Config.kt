@@ -80,6 +80,7 @@ object Config {
         "persist.flipunlock.wallpaper.exact",
         "persist.flipunlock.native.perm_declare",
         "persist.flipunlock.native.perm_declare.bypass",
+        "persist.flipunlock.native.sc_remap",
     )
 
     // Master switch
@@ -256,6 +257,12 @@ object Config {
     //   安全中心若装回来，本开关自动不生效（保持原生弹窗）。
     val permDeclareBypass: Boolean
         get() = enabled && raw("persist.flipunlock.native.perm_declare.bypass", false)
+    // 安全中心其它入口改投（2026-11-29）：指向**已卸载** com.miui.securitycenter 的 startActivity
+    //   本来必然解析失败（MIUI 设置里的「权限管理」「隐私」等入口点了没反应）。
+    //   打开本开关后：权限类 → AOSP 应用列表（→ App → 权限）；其它 → 模块的「原生设置」聚合页。
+    //   默认 true（这些 intent 现在 100% 失败，改投只会更好；每次改投都有日志）。
+    val nativeScRemap: Boolean
+        get() = enabled && raw("persist.flipunlock.native.sc_remap", true)
 
     // UI
     // QSTileMinCountFixHook(控制中心编辑磁贴下限→0)开关

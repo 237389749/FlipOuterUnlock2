@@ -36,8 +36,11 @@ import java.util.concurrent.ConcurrentHashMap
  * ## 开关
  * - `persist.flipunlock.native.perm_declare`（默认 **true**）：只记日志
  * - `persist.flipunlock.native.perm_declare.bypass`（默认 **false**）：自动放行（代用户同意）
+ * - `persist.flipunlock.native.sc_remap`（默认 **true**）：P2 —— 其它指向已卸载安全中心的
+ *   startActivity（MIUI 设置的「权限管理」「隐私」「存储」等）改投：权限类 → AOSP 应用列表
+ *   （→ App → 权限），其它 → 模块的「原生设置」聚合页 `NativeSettingsActivity`。
  *
- * 两者都是纯内存态；关掉 + 重启即回原生。日志判据：
+ * 都是纯内存态；关掉 + 重启即回原生。日志判据：
  * `PermDeclare: caller=com.miui.gallery uid=10187 target=ComponentInfo{com.miui.securitycenter/…} flags=0x10000 extras=[…]`
  */
 object PermDeclareAutoPassHook {
@@ -47,6 +50,9 @@ object PermDeclareAutoPassHook {
     private const val SECURITY_CENTER = "com.miui.securitycenter"
     private const val MODULE_PKG = "com.example.flipunlock"
     private const val AUTO_ACTIVITY = "com.example.flipunlock.PermDeclareAutoActivity"
+    private const val NATIVE_SETTINGS_ACTIVITY = "com.example.flipunlock.NativeSettingsActivity"
+    private const val MANAGE_APPS_PKG = "com.android.settings"
+    private const val MANAGE_APPS_CLASS = "com.android.settings.applications.ManageApplicationsActivity"
 
     /** 同一 (uid, 目标, extras 规模) 只打一条，避免把 AMS 日志刷爆。 */
     private val logged = ConcurrentHashMap<String, Boolean>()
@@ -65,12 +71,14 @@ object PermDeclareAutoPassHook {
                 return@safeHook
             }
 
-            // 只在安全中心「没装」时才允许真放行；装回来就走原生弹窗。
+            // 只在安全中心「没装」时才允许真放行/改投；装回来就走原生弹窗。
             val securityCenterMissing = !isInstalled(SECURITY_CENTER)
             val bypass = Config.permDeclareBypass && securityCenterMissing
             if (Config.permDeclareBypass && !securityCenterMissing) {
                 log("$TAG: $SECURITY_CENTER 仍在装 → bypass 不生效，只记日志")
             }
+            // P2：安全中心其它入口改投（权限/隐私/存储…），默认开
+            val remap = Config.nativeScRemap && securityCenterMissing
 
             val methods = runCatching { cls.declaredMethods }.getOrDefault(arrayOf<Method>())
                 .filter { it.name == "startActivityAsUser" && it.parameterTypes.any { p -> p == Intent::class.java } }
@@ -83,12 +91,12 @@ object PermDeclareAutoPassHook {
             for (m in methods) {
                 runCatching {
                     m.isAccessible = true
-                    hook(m) { chain -> onStart(chain.args, bypass) { chain.proceed() } }
+                    hook(m) { chain -> onStart(chain.args, bypass, remap) { chain.proceed() } }
                     n++
                     log("$TAG: ✓ hooked ${m.name}(${m.parameterTypes.joinToString { it.simpleName }})")
                 }.onFailure { log("$TAG: hook ${m.name}(${m.parameterCount}) 失败: ${it.message}") }
             }
-            log("$TAG: 共 $n 个 startActivityAsUser 重载；bypass=$bypass（securityCenterMissing=$securityCenterMissing）")
+            log("$TAG: 共 $n 个 startActivityAsUser 重载；bypass=$bypass remap=$remap（securityCenterMissing=$securityCenterMissing）")
         }
     }
 
@@ -96,21 +104,49 @@ object PermDeclareAutoPassHook {
      * 命中 action 时记日志（并按需改 component）。
      * `proceed` 传进来是为了让 12/13 参两个重载共用同一段逻辑、且只调用一次 chain.proceed()。
      */
-    private fun onStart(args: List<Any?>, bypass: Boolean, proceed: () -> Any?): Any? {
-        val intent = args.firstOrNull { it is Intent } as? Intent
-        if (intent == null || intent.action != ACTION) return proceed()
-        // 已经是我们的代答 Activity（12 参钩子改过，13 参是它转调的目标）→ 直接放行，别重复处理/重复打日志
+    private fun onStart(args: List<Any?>, bypass: Boolean, remap: Boolean, proceed: () -> Any?): Any? {
+        val intent = args.firstOrNull { it is Intent } as? Intent ?: return proceed()
+        // 已经是我们的目标（12 参钩子改过，13 参是它转调的目标）→ 直接放行，别重复处理/重复打日志
         if (intent.component?.packageName == MODULE_PKG) return proceed()
 
         val callerPkg = args.getOrNull(1) as? String
         val uid = Binder.getCallingUid()
-        val target = intent.component?.flattenToShortString() ?: intent.`package` ?: "-"
-        logOnce(uid, intent, callerPkg, target)
 
-        if (!bypass) return proceed()
-        intent.component = ComponentName(MODULE_PKG, AUTO_ACTIVITY)
-        log("$TAG: → 重定向到 $AUTO_ACTIVITY（caller=$callerPkg uid=$uid, 原 target=$target）")
+        if (intent.action == ACTION) {
+            val target = intent.component?.flattenToShortString() ?: intent.`package` ?: "-"
+            logOnce(uid, intent, callerPkg, target)
+            if (!bypass) return proceed()
+            intent.component = ComponentName(MODULE_PKG, AUTO_ACTIVITY)
+            log("$TAG: → 权限声明重定向到 $AUTO_ACTIVITY（caller=$callerPkg uid=$uid, 原 target=$target）")
+            return proceed()
+        }
+
+        // P2：安全中心其它入口（权限管理 / 隐私 / 存储…）——包已卸载，原目标必然解析失败，
+        // 改成 AOSP 页或模块的「原生设置」聚合页，至少点得开。
+        if (remap) remapSecurityCenter(intent, callerPkg)
         return proceed()
+    }
+
+    /** 把指向已卸载安全中心的 startActivity 改投到还能用的页面。 */
+    private fun remapSecurityCenter(intent: Intent, callerPkg: String?) {
+        val comp = intent.component
+        val pkg = comp?.packageName ?: intent.`package`
+        if (pkg != SECURITY_CENTER) return
+        val cls = comp?.className ?: ""
+        val act = intent.action ?: ""
+        val permish = cls.contains("ermission", true) || cls.contains("permcenter", true) ||
+                act.contains("PERM", true)
+        val target = if (permish) ComponentName(MANAGE_APPS_PKG, MANAGE_APPS_CLASS)
+        else ComponentName(MODULE_PKG, NATIVE_SETTINGS_ACTIVITY)
+        val before = comp?.flattenToShortString() ?: pkg
+        intent.component = target
+        val key = "remap|$before|${target.flattenToShortString()}"
+        if (logged.putIfAbsent(key, true) == null) {
+            log(
+                "$TAG: 安全中心入口改投 $before → ${target.flattenToShortString()}" +
+                        "（caller=$callerPkg action=$act）"
+            )
+        }
     }
 
     private fun logOnce(uid: Int, intent: Intent, callerPkg: String?, target: String) {

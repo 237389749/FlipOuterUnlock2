@@ -32,6 +32,25 @@
             android:noHistory="true"
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- 「原生设置」磁贴（启用原生组件 · P2，2026-11-29）：控制中心加一个入口，
+             点开列出还能用的 AOSP 设置页（权限/隐私/默认应用/电池…）。 -->
+        <service
+            android:name=".NativeSettingsTile"
+            android:exported="true"
+            android:icon="@drawable/ic_native_settings"
+            android:label="@string/tile_native_settings"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- 「原生设置」聚合页。只由本模块（磁贴/自身）拉起，不对外导出。 -->
+        <activity
+            android:name=".NativeSettingsActivity"
+            android:exported="false"
+            android:label="@string/native_settings_title" />
+
     </application>
 
 </manifest>
