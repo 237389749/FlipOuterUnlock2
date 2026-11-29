@@ -109,7 +109,13 @@ object PermDeclareAutoPassHook {
             for (m in methods) {
                 runCatching {
                     m.isAccessible = true
-                    hook(m) { chain -> onStart(chain.args, bypass, remap, chain.thisObject) { chain.proceed() } }
+                    hook(m) { chain ->
+                        onStart(
+                            chain.args, bypass, remap, chain.thisObject,
+                            { chain.proceed() },
+                            { newArgs -> chain.proceed(newArgs) }
+                        )
+                    }
                     n++
                     log("$TAG: ✓ hooked ${m.name}(${m.parameterTypes.joinToString { it.simpleName }})")
                 }.onFailure { log("$TAG: hook ${m.name}(${m.parameterCount}) 失败: ${it.message}") }
@@ -122,17 +128,25 @@ object PermDeclareAutoPassHook {
      * 命中 action 时记日志（并按需改 component）。
      * `proceed` 传进来是为了让 12/13 参两个重载共用同一段逻辑、且只调用一次 chain.proceed()。
      */
-    private fun onStart(args: List<Any?>, bypass: Boolean, remap: Boolean, self: Any?, proceed: () -> Any?): Any? {
+    private fun onStart(
+        args: List<Any?>,
+        bypass: Boolean,
+        remap: Boolean,
+        self: Any?,
+        proceed: () -> Any?,
+        proceedWith: (Array<Any?>) -> Any?
+    ): Any? {
         val intent = args.firstOrNull { it is Intent } as? Intent ?: return proceed()
         val callerPkg = args.getOrNull(1) as? String
         val uid = Binder.getCallingUid()
 
-        // 「应用列表权限」页的 RPC（AppListPermActivity → system_server）：接管并吞掉，
-        // 列表/读状态/改 op 全部在 system_server 做完，结果用 ResultReceiver 回传。
-        // 必须放在下面那一行**之前**：这条 intent 的目标包就是模块自己。
+        // 「应用列表权限」页的 RPC（AppListPermActivity → system_server）：
+        // 这里把 start 改写成"回数据的 intent"（指向同一个页面、带结果 extras），再放行，
+        // 页面在 onNewIntent 里收。**不新增第二个 startActivityAsUser 钩子**。
+        // 必须放在下面那一行**之前**：这条 intent 的包名就是模块自己。
         if (AppListPermHook.isRpc(intent)) {
-            if (AppListPermHook.handle(contextOf(self), intent, callerPkg, uid)) return 0   // START_SUCCESS
-            return proceed()
+            val reply = AppListPermHook.handle(contextOf(self), intent, callerPkg, uid)
+            return if (reply == null) 0 else proceedWith(replaceIntent(args, reply))
         }
 
         // 已经是我们的目标（12 参钩子改过，13 参是它转调的目标）→ 直接放行，别重复处理/重复打日志
@@ -161,6 +175,18 @@ object PermDeclareAutoPassHook {
             if (startAsSystem(self, intent, callerPkg, uid)) return 0   // START_SUCCESS
         }
         return proceed()
+    }
+
+    /** 把 args 里的那个 Intent 换成回复 intent（其它参数原样保留 → 调用方仍是模块自己）。 */
+    private fun replaceIntent(args: List<Any?>, reply: Intent): Array<Any?> {
+        val out = args.toTypedArray()
+        for (i in out.indices) {
+            if (out[i] is Intent) {
+                out[i] = reply
+                break
+            }
+        }
+        return out
     }
 
     /** 用系统身份发起一条 startActivity（只用于被签名权限保护的 AOSP 页面）。 */
