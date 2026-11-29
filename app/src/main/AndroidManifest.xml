@@ -24,13 +24,19 @@
              由 PermDeclareAutoPassHook 在 system_server 侧把
              miui.intent.action.SYSTEM_PERMISSION_DECLARE 重定向到这里；
              立即 setResult(RESULT_OK)+finish()，无 UI。
-             exported=true 是必须的：发起方是别的应用（按调用方 uid 校验）。 -->
+             exported=true 是必须的：发起方是别的应用（按调用方 uid 校验）。
+             filter 也是必须的：本机没有 filter 的 activity 不注册（见下条注释）。 -->
         <activity
             android:name=".PermDeclareAutoActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:theme="@android:style/Theme.NoDisplay" />
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <!-- 「原生设置」磁贴（启用原生组件 · P2，2026-11-29）：控制中心加一个入口，
              点开列出还能用的 AOSP 设置页（权限/隐私/默认应用/电池…）。 -->
@@ -46,11 +52,18 @@
         </service>
 
         <!-- 「原生设置」聚合页。exported=true：只列出/打开公开的 AOSP 设置页，没有敏感操作；
-             好处是能直接用 am start 或用快捷方式 App 建桌面图标（磁贴之外的第二个入口）。 -->
+             ⚠️ 必须带 intent-filter：实测这台机器（HyperOS 4）上**没有 filter 的 activity 不注册进
+             PackageManager**（`am start -n` 直接 -92 START_CLASS_NOT_FOUND，service 却正常）。
+             带 MAIN/LAUNCHER 还顺带给桌面一个图标入口。 -->
         <activity
             android:name=".NativeSettingsActivity"
             android:exported="true"
-            android:label="@string/native_settings_title" />
+            android:label="@string/native_settings_title">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
     </application>
 

@@ -1,4 +1,4 @@
-plugins {
+﻿plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.lsplugin.apksign)
 }
@@ -18,8 +18,8 @@ android {
         applicationId = "com.example.flipunlock"
         minSdk = 33
         targetSdk = 36
-        versionCode = 59
-        versionName = "3.42-unlock2"
+        versionCode = 60
+        versionName = "3.43-unlock2"
     }
 
     buildTypes {
