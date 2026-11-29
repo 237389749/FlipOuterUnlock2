@@ -143,17 +143,18 @@ object ClassicControlCenterHook : BaseHook() {
      * ⚠️ 不要无条件压 `use_control_panel=0`：`user_set_use_control_panel == 1` 表示用户自己选过，
      * 再压会让"每次重启被拽回经典、切新版也留不住"。
      */
+    @Suppress("DEPRECATION") // getIntForUser/putIntForUser 是 @hide；SystemUI 恒为 user 0，public 版语义等价
     private fun writeSettings(ctx: Context) {
         val cr = ctx.contentResolver
-        val force = Settings.System.getIntForUser(cr, KEY_FORCE, -1, 0)
+        val force = Settings.System.getInt(cr, KEY_FORCE, -1)
         if (force != 0) {
-            Settings.System.putIntForUser(cr, KEY_FORCE, 0, 0)
+            Settings.System.putInt(cr, KEY_FORCE, 0)
             log("$TAG: settings $KEY_FORCE $force→0")
         }
-        val userSet = Settings.System.getIntForUser(cr, KEY_USER_SET, 0, 0)
-        val use = Settings.System.getIntForUser(cr, KEY_USE, -1, 0)
+        val userSet = Settings.System.getInt(cr, KEY_USER_SET, 0)
+        val use = Settings.System.getInt(cr, KEY_USE, -1)
         if (userSet != 1 && use != 0) {
-            Settings.System.putIntForUser(cr, KEY_USE, 0, 0)
+            Settings.System.putInt(cr, KEY_USE, 0)
             log("$TAG: settings $KEY_USE $use→0（user_set=$userSet）")
         } else {
             log("$TAG: settings 保持 $KEY_USE=$use（user_set=$userSet，用户选过就不压）")
