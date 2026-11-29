@@ -5,6 +5,7 @@
     <application
         android:allowBackup="false"
         android:label="@string/app_name"
+        android:forceQueryable="true"
         tools:targetApi="31">
 
         <!-- QS 磁贴「相机设置」：外屏相机 UI 没有设置入口，用它直接开
