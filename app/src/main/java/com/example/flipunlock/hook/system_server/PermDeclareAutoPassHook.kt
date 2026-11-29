@@ -1,4 +1,4 @@
-﻿package com.example.flipunlock.hook.system_server
+package com.example.flipunlock.hook.system_server
 
 import android.content.ComponentName
 import android.content.Context
@@ -99,7 +99,7 @@ object PermDeclareAutoPassHook {
             for (m in methods) {
                 runCatching {
                     m.isAccessible = true
-                    hook(m) { chain -> onStart(chain.args, bypass, remap) { chain.proceed() } }
+                    hook(m) { chain -> onStart(chain.args, bypass, remap, chain.thisObject) { chain.proceed() } }
                     n++
                     log("$TAG: ✓ hooked ${m.name}(${m.parameterTypes.joinToString { it.simpleName }})")
                 }.onFailure { log("$TAG: hook ${m.name}(${m.parameterCount}) 失败: ${it.message}") }
@@ -112,7 +112,7 @@ object PermDeclareAutoPassHook {
      * 命中 action 时记日志（并按需改 component）。
      * `proceed` 传进来是为了让 12/13 参两个重载共用同一段逻辑、且只调用一次 chain.proceed()。
      */
-    private fun onStart(args: List<Any?>, bypass: Boolean, remap: Boolean, proceed: () -> Any?): Any? {
+    private fun onStart(args: List<Any?>, bypass: Boolean, remap: Boolean, self: Any?, proceed: () -> Any?): Any? {
         val intent = args.firstOrNull { it is Intent } as? Intent ?: return proceed()
         // 已经是我们的目标（12 参钩子改过，13 参是它转调的目标）→ 直接放行，别重复处理/重复打日志
         if (intent.component?.packageName == MODULE_PKG) return proceed()
@@ -139,14 +139,18 @@ object PermDeclareAutoPassHook {
         // 普通 App 调起必被拒（只能 shell/system 进）。这里用 **system_server 自己的 Context**
         // （uid=system、pid=system_server）替调用方发起这一条 start，然后把原始请求吞掉。
         if (intent.action == ACTION_APP_PERMISSIONS_SETTINGS && !issuingAsSystem.get()) {
-            if (startAsSystem(intent, callerPkg, uid)) return 0   // START_SUCCESS
+            if (startAsSystem(self, intent, callerPkg, uid)) return 0   // START_SUCCESS
         }
         return proceed()
     }
 
     /** 用系统身份发起一条 startActivity（只用于被签名权限保护的 AOSP 页面）。 */
-    private fun startAsSystem(intent: Intent, callerPkg: String?, uid: Int): Boolean {
-        val ctx = systemContext() ?: return false
+    private fun startAsSystem(self: Any?, intent: Intent, callerPkg: String?, uid: Int): Boolean {
+        val ctx = contextOf(self)
+        if (ctx == null) {
+            log("$TAG: !! 拿不到 system Context，无法用系统身份发起")
+            return false
+        }
         val token = Binder.clearCallingIdentity()
         issuingAsSystem.set(true)
         return try {
@@ -167,6 +171,28 @@ object PermDeclareAutoPassHook {
             issuingAsSystem.remove()
             Binder.restoreCallingIdentity(token)
         }
+    }
+
+    /**
+     * 取 system_server 的 Context：
+     * ① 优先从 AMS 实例（`chain.thisObject`）读 `mContext`（`ActivityTaskManagerService` 是 SystemService，
+     *    这个字段一定存在，且就是 AMS 自己用来做权限检查的那个 context）；
+     * ② 退回 `ActivityThread.getSystemContext()`。
+     */
+    private fun contextOf(self: Any?): Context? {
+        var c: Class<*>? = self?.javaClass
+        while (c != null) {
+            runCatching {
+                val f = c!!.getDeclaredField("mContext")
+                f.isAccessible = true
+                (f.get(self) as? Context)?.let { return it }
+            }
+            c = c.superclass
+        }
+        return runCatching {
+            Class.forName("android.app.ActivityThread")
+                .getMethod("getSystemContext").invoke(null) as? Context
+        }.getOrNull()
     }
 
     /** 把指向已卸载安全中心的 startActivity 改投到还能用的页面。 */
