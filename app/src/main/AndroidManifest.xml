@@ -52,17 +52,19 @@
             </intent-filter>
         </service>
 
-        <!-- 「原生设置」聚合页。exported=true：只列出/打开公开的 AOSP 设置页，没有敏感操作；
-             ⚠️ 必须带 intent-filter：实测这台机器（HyperOS 4）上**没有 filter 的 activity 不注册进
-             PackageManager**（`am start -n` 直接 -92 START_CLASS_NOT_FOUND，service 却正常）。
-             带 MAIN/LAUNCHER 还顺带给桌面一个图标入口。 -->
+        <!-- 「原生设置」聚合页。
+             ⚠️ 本机（HyperOS 4）实测怪象：**模块自己的 Activity 连 root 都 `am start` 不起来**
+             （`dumpsys package` 的 Activity Resolver Table 里有它，但 AMS resolve 返回
+             START_CLASS_NOT_FOUND -92；加 filter / `forceQueryable` / 重装均无效）。
+             所以这里**不声明 LAUNCHER**，避免桌面出现一个点不开的图标；
+             QS 磁贴（NativeSettingsTile）带降级：解析不到就直开 AOSP 特殊应用权限页。 -->
         <activity
             android:name=".NativeSettingsActivity"
             android:exported="true"
             android:label="@string/native_settings_title">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 
