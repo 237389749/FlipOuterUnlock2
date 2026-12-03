@@ -27,7 +27,60 @@ exec > $LOG 2>&1          # overwrite, not append (the log used to grow forever)
 echo "=== $(date) flip_prop post-fs-data ==="
 
 # ---- 1. identity -------------------------------------------------------------
-resetprop persist.sys.multi_display_type 1
+# 2026-12-04: no longer unconditional.
+#
+# Before: `resetprop persist.sys.multi_display_type 1` ran on every device,
+# whatever the panel situation. That is the out-of-the-box behaviour for a
+# single-outer-screen phone, but on a phone whose inner panel is still there it
+# means "identity 1 + two panels", a combination never measured on flip2:
+# refMD FoldState_Device_Identity.md 41.3 shows that same-system reboots land in
+# two different topologies (one "naturally fullscreen", one letterboxed), and
+# this module also drops a layout table that turns the inner panel off (44.14).
+# So we only write the identity when we know the inner panel is gone.
+#
+# How the decision is made here (post-fs-data runs before `settings` and before
+# the framework, so only kernel-visible facts are available):
+#   * persist.flipunlock.allow_inner == 1   -> the user forced it (customize.sh)
+#   * persist.flipunlock.single_outer == 1  -> service.sh confirmed last boot
+#   * neither set (first boot after install) -> use the inner touch device, the
+#                                              same fact service.sh uses
+# When the answer is "the panel is still there", the identity is left untouched:
+# the phone comes up as a normal flip device instead of a half-broken
+# single-outer one. service.sh then records the verdict, and the layout table
+# (which still waits for single_outer=1) follows one boot later.
+INNER_ALLOWED=$(getprop persist.flipunlock.allow_inner)
+PREV_SINGLE=$(getprop persist.flipunlock.single_outer)
+
+# First boot after install: neither switch exists yet, so fall back to the same
+# kernel-visible fact service.sh uses. It is available here -- this script
+# already rmmod/insmod's exactly these touch drivers below, which proves they
+# are loaded by post-fs-data -- and a panel that is not there never registers
+# an input device. Checking here keeps the first boot working in ONE reboot
+# instead of two.
+if [ -z "$PREV_SINGLE" ] && [ "$INNER_ALLOWED" != "1" ]; then
+    if grep -qi "synaptics" /sys/class/input/event*/device/name 2>/dev/null; then
+        PREV_SINGLE=0
+        echo "identity: inner touch present on first boot -> treating as dual-screen"
+    else
+        PREV_SINGLE=1
+        echo "identity: no inner touch on first boot -> treating as single-outer"
+    fi
+    # Record the verdict so the layout table below (which waits for
+    # single_outer=1) can install on this same boot. service.sh re-derives it
+    # after boot with the display check added, and overwrites this if it differs.
+    setprop persist.flipunlock.single_outer $PREV_SINGLE
+fi
+
+if [ "$INNER_ALLOWED" = "1" ] || [ "$PREV_SINGLE" = "1" ]; then
+    resetprop persist.sys.multi_display_type 1
+    # marker: "this module is the one that set identity 1", so that service.sh
+    # can put 4 back when the inner panel turns up again without guessing.
+    setprop persist.flipunlock.identity_applied 1
+    echo "identity: multi_display_type=1 (allow_inner=$INNER_ALLOWED single_outer=$PREV_SINGLE)"
+else
+    echo "identity: left at $(getprop persist.sys.multi_display_type) (inner panel still present)"
+    echo "identity: the layout table stays out too, so the inner panel keeps working"
+fi
 echo "multi_display_type=$(getprop persist.sys.multi_display_type) device=$(getprop ro.product.device) rom=$(getprop ro.build.version.incremental)"
 
 # ---- 1b. single outer screen: disable the phantom second display -------------
@@ -87,9 +140,29 @@ if [ "$(getprop ro.product.device)" = "bixi" ]; then
     # synaptics_tcm2.ko is byte-identical to 4.0.3's, and the running kernel is the
     # same 6.6.118 build -- so ONE payload serves both. (7a1c0640... came from a
     # different build: it never matched the package and silently skipped the patch.)
+    #
+    # 2026-12-04: the table now says WHY it skipped. Three cases, three outcomes:
+    #   * build in the table          -> swap (touch patch live)
+    #   * a build we have seen before but ship no payload for (HyperOS 3) -> skip
+    #     with a message naming repatch_touch.py, rather than "unknown ROM"
+    #   * never seen                  -> skip, and say so
+    # A wrong payload cannot slip through even if a hash is added by mistake: the
+    # kernel refuses a module whose vermagic differs, `ins` fails, and the block
+    # below restores the stock driver. That is why this table is a convenience,
+    # not the safety net.
     case "$VER" in
-      OS4.0.3*|OS4.0.4*) EXPECTED_SHA=04ae4874ea95a548d7a589304bc30f22f30d17cbd017e9fe7d32763f6aac7cfe ;;
-      *)                 EXPECTED_SHA="" ;;
+      OS4.0.3*|OS4.0.4*)
+        EXPECTED_SHA=04ae4874ea95a548d7a589304bc30f22f30d17cbd017e9fe7d32763f6aac7cfe
+        SKIP_HINT=""
+        ;;
+      OS3.0.3*)
+        EXPECTED_SHA=""
+        SKIP_HINT="HyperOS 3 driver (e141f499...): known build, but this package ships no payload for it. Run out/tools/repatch_touch.py against the device and add its stock hash here."
+        ;;
+      *)
+        EXPECTED_SHA=""
+        SKIP_HINT="unknown ROM build: run out/tools/repatch_touch.py against the device, then add its stock hash here."
+        ;;
     esac
 
     ins() { timeout 10 insmod "$1"; }
@@ -106,7 +179,9 @@ if [ "$(getprop ro.product.device)" = "bixi" ]; then
     if [ -n "$TOUCH_OWNER" ]; then
         echo "touch: delegated to $TOUCH_OWNER (owner present) -> no second swap"
     elif [ -z "$EXPECTED_SHA" ]; then
-        echo "touch: unknown ROM '$VER' -> skip (stock driver untouched)"
+        echo "touch: skipped on '$VER' -> stock driver untouched"
+        echo "touch: reason: $SKIP_HINT"
+        log -t flip_prop "touch patch skipped: $SKIP_HINT"
     elif [ ! -f "$KO" ]; then
         echo "touch: $KO missing -> skip (stock driver untouched)"
     elif [ ! -d /sys/module/synaptics_tcm2 ]; then
@@ -115,8 +190,12 @@ if [ "$(getprop ro.product.device)" = "bixi" ]; then
         SHA=$(sha256sum "$STOCK" 2>/dev/null | cut -d' ' -f1)
         echo "touch: stock sha256=$SHA"
         if [ "$SHA" != "$EXPECTED_SHA" ]; then
-            echo "touch: sha mismatch -> skip (stock stays; rebuild out/tools/repatch_touch.py)"
-            log -t flip_prop "synaptics module changed, touch patch SKIPPED"
+            # The build string matched but the bytes did not: a repacked ROM, or a
+            # vendor_dlkm from a different line. Never guess here.
+            echo "touch: build '$VER' matches but the driver's hash does not -> skip"
+            echo "touch: expected $EXPECTED_SHA"
+            echo "touch: run out/tools/repatch_touch.py against this device and update the table"
+            log -t flip_prop "synaptics hash mismatch on $VER, touch patch SKIPPED"
         else
             # remember the pre-state so we can restore exactly that
             GOODIX_WAS=0

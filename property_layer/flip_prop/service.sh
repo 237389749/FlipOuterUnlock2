@@ -84,15 +84,61 @@ if [ "$(getprop ro.product.device)" = "bixi" ]; then
     # The inner panel's touch controller (synaptics) registers its own input device.
     # Panel removed -> that device never appears. DRM connector status is useless
     # here (the DT still reports "connected"), so key off the input device name.
+    #
+    # 2026-12-04: this is a *hint*, not a verdict. The inner panel can be present
+    # with a broken touch controller (a dropped phone is exactly that: display
+    # fine, touch IC dead), and then the old code called it "single outer" and
+    # turned a working panel off via the layout table plus a forced CLOSED state.
+    # A panel that is really gone never comes back, so we also require that the
+    # firmware does not enumerate it as a display: refMD 41.3 measured id1 with
+    # FLAG_PRESENTATION on a machine whose panel was back in. Two facts, both
+    # needed; the touch device alone no longer decides.
+    INNER_TOUCH=0
     if grep -qi "synaptics" /sys/class/input/event*/device/name 2>/dev/null; then
+        INNER_TOUCH=1
+    fi
+    INNER_DISPLAY=0
+    if dumpsys display 2>/dev/null | grep -q 'FLAG_PRESENTATION'; then
+        INNER_DISPLAY=1
+    fi
+    if [ "$INNER_TOUCH" = "1" ] || [ "$INNER_DISPLAY" = "1" ]; then
         SINGLE_OUTER=0
-        echo "inner touch: present (synaptics input device found)"
+        echo "inner panel: touch=$INNER_TOUCH display=$INNER_DISPLAY -> dual-screen mode"
     else
         SINGLE_OUTER=1
-        echo "inner touch: absent (no synaptics input device) -> single-outer mode"
+        echo "inner panel: touch=$INNER_TOUCH display=$INNER_DISPLAY -> single-outer mode"
     fi
     setprop persist.flipunlock.single_outer $SINGLE_OUTER
     echo "persist.flipunlock.single_outer=$(getprop persist.flipunlock.single_outer)"
+
+    # ---- 4a. dual screen again: take the layout table back out --------------
+    # Before 2026-12-04 the table was only ever deleted by uninstall.sh, so a
+    # phone whose inner panel came back stayed dark on that panel for good:
+    # post-fs-data stops maintaining the table once single_outer is not 1, but
+    # the file in /data/system/displayconfig/ survives every reboot.
+    # Deleting it here is the one place that can run "the panel is back" logic.
+    # It takes effect on the next boot (the table is read at boot), so say so.
+    if [ "$SINGLE_OUTER" = "0" ]; then
+        F=/data/system/displayconfig/display_layout_configuration.xml
+        if [ -f "$F" ]; then
+            rm -f "$F"
+            rmdir /data/system/displayconfig 2>/dev/null
+            echo "display: inner panel is back -> layout table removed (inner on again next boot)"
+            log -t flip_prop "inner panel back, layout table removed"
+        else
+            echo "display: inner panel is back, no layout table to remove"
+        fi
+
+        # 身份也要放回去：identity 1 is only correct for a single-outer phone.
+        # We only undo what we set ourselves (identity_applied), so a value the
+        # user or another tool chose is not silently rewritten.
+        if [ "$(getprop persist.flipunlock.identity_applied)" = "1" ]; then
+            setprop persist.sys.multi_display_type 4
+            setprop persist.flipunlock.identity_applied 0
+            echo "identity: inner panel is back -> multi_display_type=4, takes effect next boot"
+            log -t flip_prop "inner panel back, identity -> 4"
+        fi
+    fi
 
     # ---- 4b. display layout self-check (address drift after an OTA) ----------
     # post-fs-data installed the template using the measured OS4.0.3 addresses.

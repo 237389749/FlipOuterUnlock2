@@ -31,6 +31,11 @@ resetprop -p --delete persist.flipunlock.single_outer 2>/dev/null
 resetprop -p --delete persist.flipunlock.outer.force_closed 2>/dev/null
 resetprop -p --delete persist.flipunlock.outer.disable_inner 2>/dev/null
 resetprop -p --delete persist.flipunlock.touchpatch.status 2>/dev/null
+# 2026-12-04: the two switches that decide whether identity 1 may be written at
+# all (customize.sh / post-fs-data.sh). Leaving them behind would keep the
+# "user forced it" verdict alive after the module is gone.
+resetprop -p --delete persist.flipunlock.allow_inner 2>/dev/null
+resetprop -p --delete persist.flipunlock.identity_applied 2>/dev/null
 
 # display layout override: without this the phantom second display stays
 # disabled across the uninstall (the file lives in /data, not in the module).

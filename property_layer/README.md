@@ -49,6 +49,35 @@
 单外屏开关，并**删掉 `/data/system/displayconfig/display_layout_configuration.xml`**
 （否则幽灵屏会一直保持被禁用；MIUI 自己的 `display_cloud_backup.xml` 不动）。
 
+## v11（2026-12-04）：内屏还在的机器不再被这套假设误伤
+
+三处**改动前后**（起因：这套模块原本只按"内屏已拆"写，投给外人会踩三个坑）：
+
+| # | 改动前 | 改动后 |
+|---|---|---|
+| 1 | `customize.sh` 只检查 LSPosed 模块在不在；内屏完好的机器照样装得上 | 检测到 `/sys/class/input` 里有 `synaptics`（内屏触摸）就 **abort**，并打印绕过方法。显式绕过 = `setprop persist.flipunlock.allow_inner 1` |
+| 2 | `post-fs-data.sh` **无条件** `resetprop persist.sys.multi_display_type 1` | 只在 `allow_inner=1` / `single_outer=1` / 首次开机且内屏触摸不在 时才写。内屏在位 → 身份保持原厂，机器照常是双屏 flip |
+| 3 | `service.sh` 用「有没有 synaptics 触摸」单独判单外屏；布局表只有 `uninstall.sh` 会删 | 判据改成 **触摸 + `dumpsys display` 的 `FLAG_PRESENTATION` 双条件**；判定为双屏时**主动删布局表并把身份放回 4**（只撤销自己设过的值，靠 `identity_applied` 标记） |
+
+为什么 3 里的第二个条件必要：摔过的机器常见「显示好、触摸 IC 死」，旧逻辑会把它误判成单外屏，
+于是**把一块好屏用布局表关掉并强制 CLOSED**。新逻辑只要屏幕上还枚举得出来就按双屏走。
+
+新开关：
+
+```
+persist.flipunlock.allow_inner        显式绕过内屏检查（默认未设置；1 = 允许）
+persist.flipunlock.identity_applied   post-fs-data 写下 identity 1 时置 1；
+                                      service.sh 只在它是 1 时才把身份放回 4
+persist.flipunlock.single_outer       首次开机由 post-fs-data 写入，之后 service.sh 复核覆盖
+```
+
+`uninstall.sh` 一并清掉 `allow_inner` / `identity_applied`（不清的话"用户强制过"这个结论会在模块消失后继续生效）。
+
+顺带：触摸补丁的哈希表**跳过时会说明原因**（`OS3.0.3*` = 已知 build 但没有对应 payload；
+其他 = 未知 build），日志里不再只是 `unknown ROM`。
+`out/tools/repatch_touch.py` 改成 **72 字节入口签名**定位（不再依赖 `.symtab`，能处理被 strip 的
+4.0.4 线刷包），并修掉 `--source` 会覆盖 `out/ko/synaptics_tcm2.ko` 的旧行为。
+
 ## 重新打包
 
 ```powershell
@@ -79,5 +108,7 @@ adb reboot
 
 ## 版本
 
+- v11（2026-12-04）：内屏检查（install abort）+ 身份条件化 + 双判据单外屏判定 +
+  内屏回来后自动回收布局表/身份；触摸补丁跳过时给原因。见上一节。
 - v4（2026-11-16）：并入 flip2 触摸补丁（OS4.0.3 哈希 `04ae4874…`）与单外屏自动切换；
   新增 `persist.flipunlock.outer.force_closed` 开关；`uninstall.sh` 清理该开关。
