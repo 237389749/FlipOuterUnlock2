@@ -57,10 +57,15 @@
 |---|---|---|
 | 1 | `customize.sh` 只检查 LSPosed 模块在不在；内屏完好的机器照样装得上 | 检测到 `/sys/class/input` 里有 `synaptics`（内屏触摸）就 **abort**，并打印绕过方法。显式绕过 = `setprop persist.flipunlock.allow_inner 1` |
 | 2 | `post-fs-data.sh` **无条件** `resetprop persist.sys.multi_display_type 1` | 只在 `allow_inner=1` / `single_outer=1` / 首次开机且内屏触摸不在 时才写。内屏在位 → 身份保持原厂，机器照常是双屏 flip |
-| 3 | `service.sh` 用「有没有 synaptics 触摸」单独判单外屏；布局表只有 `uninstall.sh` 会删 | 判据改成 **触摸 + `dumpsys display` 的 `FLAG_PRESENTATION` 双条件**；判定为双屏时**主动删布局表并把身份放回 4**（只撤销自己设过的值，靠 `identity_applied` 标记） |
+| 3 | `service.sh` 用「有没有 synaptics 触摸」单独判单外屏；布局表只有 `uninstall.sh` 会删 | 判据改成 **触摸 + 内屏自身尺寸（`1224x2912`/`1080x2340`）双条件**；判定为双屏时**主动删布局表并把身份放回 4**（只撤销自己设过的值，靠 `identity_applied` 标记） |
 
 为什么 3 里的第二个条件必要：摔过的机器常见「显示好、触摸 IC 死」，旧逻辑会把它误判成单外屏，
-于是**把一块好屏用布局表关掉并强制 CLOSED**。新逻辑只要屏幕上还枚举得出来就按双屏走。
+于是**把一块好屏用布局表关掉并强制 CLOSED**。新逻辑只要内屏自己的 mode 还枚举得出来就按双屏走。
+
+> ⚠️ **第二个条件不能用 `FLAG_PRESENTATION`**：内屏**已拆**的机器上这个 flag 也在**外屏**身上
+> （`FoldState_Device_Identity.md §44.14`：`mDisplayId=0 1208x1392 FLAG_PRESENTATION`），
+> `grep` 它等于每台机器都命中 → 单外屏被判成双屏 → 布局表不装、CLOSED 不切 → **整套修复静默失效**。
+> 也不要拿幽灵屏的 `1440x3200` 当内屏：那是面板缺失后的直板机回落 mode。
 
 新开关：
 

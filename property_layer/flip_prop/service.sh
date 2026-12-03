@@ -82,31 +82,37 @@ if [ "$(getprop ro.product.device)" = "bixi" ]; then
     echo "boot_completed after $((i * 2))s"
 
     # The inner panel's touch controller (synaptics) registers its own input device.
-    # Panel removed -> that device never appears. DRM connector status is useless
-    # here (the DT still reports "connected"), so key off the input device name.
+    # Panel removed -> that device never appears (its i2c device is on the panel's
+    # own flex, so nothing probes). DRM connector status is useless here (the DT
+    # still reports "connected"), so key off the input device name.
     #
-    # 2026-12-04: this is a *hint*, not a verdict. The inner panel can be present
-    # with a broken touch controller (a dropped phone is exactly that: display
-    # fine, touch IC dead), and then the old code called it "single outer" and
-    # turned a working panel off via the layout table plus a forced CLOSED state.
-    # A panel that is really gone never comes back, so we also require that the
-    # firmware does not enumerate it as a display: refMD 41.3 measured id1 with
-    # FLAG_PRESENTATION on a machine whose panel was back in. Two facts, both
-    # needed; the touch device alone no longer decides.
+    # 2026-12-04 -- what NOT to use as the second opinion:
+    #   refMD FoldState 44.14 measured `mDisplayId=0 1208x1392 FLAG_PRESENTATION`
+    #   on a machine whose inner panel was *removed*, i.e. the OUTER panel carries
+    #   FLAG_PRESENTATION too. Grepping `dumpsys display` for that flag therefore
+    #   matches every device and would call a single-outer phone dual-screen --
+    #   which means no layout table and no CLOSED switch, i.e. the whole fix off.
+    #   (That is exactly the bug this comment is here to stop someone re-adding.)
+    #
+    # So the second signal, when there is one, must key off the *inner panel's own
+    # size*: 1224x2912 on bixi. The phantom that shows up when the panel is absent
+    # is a slab-phone fallback mode, 1440x3200 (FoldState 44.14), and must not
+    # count as a panel. This guards the "display fine, touch IC dead" phone, which
+    # the touch device alone would call single-outer and then switch dark.
     INNER_TOUCH=0
     if grep -qi "synaptics" /sys/class/input/event*/device/name 2>/dev/null; then
         INNER_TOUCH=1
     fi
     INNER_DISPLAY=0
-    if dumpsys display 2>/dev/null | grep -q 'FLAG_PRESENTATION'; then
+    if dumpsys display 2>/dev/null | grep -qE '1224x2912|1080x2340'; then
         INNER_DISPLAY=1
     fi
     if [ "$INNER_TOUCH" = "1" ] || [ "$INNER_DISPLAY" = "1" ]; then
         SINGLE_OUTER=0
-        echo "inner panel: touch=$INNER_TOUCH display=$INNER_DISPLAY -> dual-screen mode"
+        echo "inner panel: touch=$INNER_TOUCH panel_size=$INNER_DISPLAY -> dual-screen mode"
     else
         SINGLE_OUTER=1
-        echo "inner panel: touch=$INNER_TOUCH display=$INNER_DISPLAY -> single-outer mode"
+        echo "inner panel: touch=$INNER_TOUCH panel_size=$INNER_DISPLAY -> single-outer mode"
     fi
     setprop persist.flipunlock.single_outer $SINGLE_OUTER
     echo "persist.flipunlock.single_outer=$(getprop persist.flipunlock.single_outer)"
