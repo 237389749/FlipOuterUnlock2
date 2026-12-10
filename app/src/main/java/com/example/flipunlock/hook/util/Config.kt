@@ -85,6 +85,7 @@ object Config {
         "persist.flipunlock.native.applist",
         "persist.flipunlock.picker.sc_tip",
         "persist.flipunlock.native.clipboard",
+        "persist.flipunlock.native.cta_agree",
     )
 
     // Master switch
@@ -284,6 +285,11 @@ object Config {
     //   默认 true；关掉后 RPC 不理，页面停在"读取中"。
     val nativeClipboard: Boolean
         get() = enabled && raw("persist.flipunlock.native.clipboard", true)
+    // 投屏 CTA 代答（2026-12-10，3.63）：MiLink 的 CtaActivity 先 queryIntentActivities 安全中心的两个
+    //   隐私声明 action，安全中心卸载后恒为 0 → 空窗卡死。开：进程内伪造 query 结果并直接回"同意(1)"。
+    //   默认 true；scope 需含 com.milink.service。
+    val ctaAgree: Boolean
+        get() = enabled && raw("persist.flipunlock.native.cta_agree", true)
 
     // UI
     // QSTileMinCountFixHook(控制中心编辑磁贴下限→0)开关
