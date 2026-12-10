@@ -84,6 +84,7 @@ object Config {
         "persist.flipunlock.native.sc_remap",
         "persist.flipunlock.native.applist",
         "persist.flipunlock.picker.sc_tip",
+        "persist.flipunlock.native.clipboard",
     )
 
     // Master switch
@@ -279,6 +280,10 @@ object Config {
     //   安全中心装回来会自动跳过（保持原生）。默认 true；scope 需含 com.android.fileexplorer。
     val filePickerScTip: Boolean
         get() = enabled && raw("persist.flipunlock.picker.sc_tip", true)
+    // 「剪贴板权限」页（2026-12-10，3.62）：安全中心卸载后 MIUI 面板消失，页面改 appop READ_CLIPBOARD(29)。
+    //   默认 true；关掉后 RPC 不理，页面停在"读取中"。
+    val nativeClipboard: Boolean
+        get() = enabled && raw("persist.flipunlock.native.clipboard", true)
 
     // UI
     // QSTileMinCountFixHook(控制中心编辑磁贴下限→0)开关

@@ -10,4 +10,9 @@
     <string name="applist_hook_off">模块 hook 未生效：确认 persist.flipunlock.native.applist=1 并重启（改开关需重启 system_server）</string>
     <string name="applist_hint">「读取已安装应用」在 CN 版 MIUI 上是 appop 10022，默认拒绝；不声明 com.android.permission.GET_INSTALLED_APPS 的 App 不会出现在任何权限页。\n已放行 %1$d / %2$d，点一下切换。</string>
     <string name="applist_error">出错了：%1$s</string>
+    <string name="clip_title">剪贴板权限</string>
+    <string name="clip_loading">正在向 system_server 要列表…</string>
+    <string name="clip_hook_off">模块 hook 未生效：确认 persist.flipunlock.native.clipboard=1 并重启（改开关需重启 system_server）</string>
+    <string name="clip_hint">安全中心的「剪贴板权限」面板没了，但底层是 appop READ_CLIPBOARD(29)。\n已放行 %1$d / %2$d，点一下在 allow / ignore 之间切换。</string>
+    <string name="clip_error">出错了：%1$s</string>
 </resources>

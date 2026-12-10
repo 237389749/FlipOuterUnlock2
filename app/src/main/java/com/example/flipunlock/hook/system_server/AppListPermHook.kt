@@ -64,12 +64,20 @@ object AppListPermHook {
     const val KEY_ALLOWED = "allowed"
     const val KEY_ERROR = "error"
 
+    // 剪贴板权限页（2026-12-10，3.62）复用同一条 RPC 通道：appop READ_CLIPBOARD
+    const val ACTION_CLIP_QUERY = "com.example.flipunlock.action.CLIP_QUERY"
+    const val ACTION_CLIP_SET = "com.example.flipunlock.action.CLIP_SET"
+    const val ACTION_CLIP_RESULT = "com.example.flipunlock.action.CLIP_RESULT"
+
     private const val MODULE_PKG = "com.example.flipunlock"
     private const val REPLY_ACTIVITY = "com.example.flipunlock.AppListPermActivity"
+    private const val REPLY_CLIP_ACTIVITY = "com.example.flipunlock.ClipboardPermActivity"
     /** `UserHandle.PER_USER_RANGE`：appId = uid % 100000。 */
     private const val PER_USER_RANGE = 100000
     /** MIUI 自定义 op：允许读取已安装应用列表（AOSP 无此名字，dumpsys 打印成 `MIUIOP(10022)`）。 */
     private const val OP_GET_INSTALLED_APPS = 10022
+    /** AOSP `AppOpsManager.OP_READ_CLIPBOARD`（29）：MIUI「剪贴板权限」面板改的就是它。 */
+    private const val OP_READ_CLIPBOARD = 29
     private const val PERM_QUERY_ALL = "android.permission.QUERY_ALL_PACKAGES"
     private const val PERM_GET_INSTALLED = "com.android.permission.GET_INSTALLED_APPS"
 
@@ -79,7 +87,8 @@ object AppListPermHook {
 
     /** 这条 intent 是不是本功能的 RPC（[PermDeclareAutoPassHook] 用它做分支）。 */
     fun isRpc(intent: Intent): Boolean =
-        intent.action == ACTION_QUERY || intent.action == ACTION_SET
+        intent.action == ACTION_QUERY || intent.action == ACTION_SET ||
+            intent.action == ACTION_CLIP_QUERY || intent.action == ACTION_CLIP_SET
 
     /**
      * 处理一条 RPC。
@@ -87,7 +96,12 @@ object AppListPermHook {
      *         `null` = 已吞掉、什么都不发（拒绝 / 出异常）。
      */
     fun handle(ctx: Context?, intent: Intent, callerPkg: String?, uid: Int): Intent? {
-        if (!Config.nativeAppList) {
+        val clip = intent.action == ACTION_CLIP_QUERY || intent.action == ACTION_CLIP_SET
+        if (clip && !Config.nativeClipboard) {
+            log("$TAG: 开关 persist.flipunlock.native.clipboard=0，忽略 ${intent.action}")
+            return null
+        }
+        if (!clip && !Config.nativeAppList) {
             log("$TAG: 开关 persist.flipunlock.native.applist=0，忽略 ${intent.action}")
             return null
         }
@@ -103,6 +117,8 @@ object AppListPermHook {
             when (intent.action) {
                 ACTION_QUERY -> reply(ctx, null)
                 ACTION_SET -> reply(ctx, setOne(ctx, intent))
+                ACTION_CLIP_QUERY -> replyClip(ctx, null)
+                ACTION_CLIP_SET -> replyClip(ctx, setClipOne(ctx, intent))
                 else -> null
             }
         } catch (t: Throwable) {
@@ -122,9 +138,19 @@ object AppListPermHook {
         return replyIntent().putExtras(b)
     }
 
-    private fun replyIntent(): Intent = Intent(ACTION_RESULT)
-        .setComponent(ComponentName(MODULE_PKG, REPLY_ACTIVITY))
+    private fun replyIntent(): Intent = replyIntent(ACTION_RESULT, REPLY_ACTIVITY)
+
+    private fun replyIntent(action: String, activity: String): Intent = Intent(action)
+        .setComponent(ComponentName(MODULE_PKG, activity))
         .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    /** 剪贴板页的回包（结构同 [reply]，只是目标 Activity/action 不同）。 */
+    private fun replyClip(ctx: Context, error: String?): Intent {
+        val b = listClipboardCandidates(ctx)
+        if (error != null) b.putString(KEY_ERROR, error)
+        log("$TAG: 剪贴板回包 → ${b.getStringArrayList(KEY_PKGS)?.size ?: 0} 个候选（error=$error）")
+        return replyIntent(ACTION_CLIP_RESULT, REPLY_CLIP_ACTIVITY).putExtras(b)
+    }
 
     /** 改一个包的 10022（`allow` ↔ `ignore`），等价于 `cmd appops set <pkg> 10022 allow|ignore`。 */
     private fun setOne(ctx: Context, intent: Intent): String? {
@@ -193,13 +219,71 @@ object AppListPermHook {
      * （`@UnsupportedAppUsage`），这里用反射；取不到就按 `MODE_DEFAULT` 处理（UI 显示"未放行"）。
      * 两个重载都试：有的版本只有带 `attributionTag` 的那个。
      */
-    private fun modeOf(appOps: AppOpsManager?, uid: Int, pkg: String): Int {
+    private fun modeOf(appOps: AppOpsManager?, uid: Int, pkg: String, op: Int = OP_GET_INSTALLED_APPS): Int {
         if (appOps == null) return AppOpsManager.MODE_DEFAULT
         for (m in modeMethods) {
-            runCatching { m.invoke(appOps, OP_GET_INSTALLED_APPS, uid, pkg) as Int }
+            runCatching { m.invoke(appOps, op, uid, pkg) as Int }
                 .onSuccess { return it }
         }
         return AppOpsManager.MODE_DEFAULT
+    }
+
+    /**
+     * 剪贴板权限：列出可授予的 App（非系统、已启用）及 READ_CLIPBOARD(29) 当前是否 allow。
+     * MIUI 的「剪贴板权限」面板随安全中心一起没了，但底层就是这个 appop，改它等价于面板里点一下。
+     */
+    private fun listClipboardCandidates(ctx: Context): Bundle {
+        val pm = ctx.packageManager
+        val appOps = ctx.getSystemService(AppOpsManager::class.java)
+        val pkgs = ArrayList<String>()
+        val labels = ArrayList<String>()
+        val allowed = ArrayList<Boolean>()
+
+        val token = Binder.clearCallingIdentity()
+        try {
+            val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            for (ai in apps) {
+                if (!ai.enabled) continue
+                if (ai.uid % PER_USER_RANGE < 10000) continue          // 系统 appId 不走用户授权
+                if (ai.packageName == MODULE_PKG) continue              // 本模块不列
+                pkgs += ai.packageName
+                labels += runCatching { pm.getApplicationLabel(ai).toString() }
+                    .getOrDefault(ai.packageName)
+                allowed += modeOf(appOps, ai.uid, ai.packageName, OP_READ_CLIPBOARD) == AppOpsManager.MODE_ALLOWED
+            }
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+
+        // 未放行的排前面
+        val order = pkgs.indices.sortedWith(compareBy({ allowed[it] }, { labels[it].lowercase() }))
+        log("$TAG: 剪贴板查询 → ${pkgs.size} 个 App，已放行 ${allowed.count { it }}")
+        return Bundle().apply {
+            putStringArrayList(KEY_PKGS, ArrayList(order.map { pkgs[it] }))
+            putStringArrayList(KEY_LABELS, ArrayList(order.map { labels[it] }))
+            putBooleanArray(KEY_ALLOWED, BooleanArray(order.size) { allowed[order[it]] })
+        }
+    }
+
+    /** 改一个包的 READ_CLIPBOARD：allow ↔ ignore（等价 `cmd appops set <pkg> READ_CLIPBOARD allow`）。 */
+    private fun setClipOne(ctx: Context, intent: Intent): String? {
+        val pkg = intent.getStringExtra(EXTRA_PKG) ?: return "缺少包名"
+        val allow = intent.getBooleanExtra(EXTRA_ALLOW, true)
+        val pm = ctx.packageManager
+        val appOps = ctx.getSystemService(AppOpsManager::class.java)
+        val mode = if (allow) AppOpsManager.MODE_ALLOWED else AppOpsManager.MODE_IGNORED
+        if (appOps == null) return "AppOpsManager 不可用"
+
+        val token = Binder.clearCallingIdentity()
+        try {
+            val uid = pm.getApplicationInfo(pkg, 0).uid
+            val m = setModeMethod ?: return "AppOpsManager.setMode 不存在"
+            m.invoke(appOps, OP_READ_CLIPBOARD, uid, pkg, mode)
+            log("$TAG: $pkg(uid=$uid) READ_CLIPBOARD → ${if (allow) "allow" else "ignore"}")
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+        return null
     }
 
     private fun myUid(ctx: Context): Int {

@@ -80,6 +80,14 @@
             android:exported="false"
             android:label="@string/applist_title" />
 
+        <!-- 「剪贴板权限」页（2026-12-10，3.62）：安全中心卸载后 MIUI 剪贴板面板消失，
+             改 appop READ_CLIPBOARD(29)。数据由 system_server 的 AppListPermHook 回传。 -->
+        <activity
+            android:name=".ClipboardPermActivity"
+            android:directBootAware="true"
+            android:exported="false"
+            android:label="@string/clip_title" />
+
     </application>
 
 </manifest>
