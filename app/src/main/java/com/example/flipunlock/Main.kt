@@ -18,6 +18,7 @@ import com.example.flipunlock.hook.system_server.AodFullAodPinHook
 import com.example.flipunlock.hook.system_server.DisplayStateHook
 import com.example.flipunlock.hook.system_server.ThirdPartyDisplayRotationHook
 import com.example.flipunlock.hook.system_server.PermDeclareAutoPassHook
+import com.example.flipunlock.hook.fileexplorer.FilePickerSecurityTipHook
 import com.example.flipunlock.hook.system_server.Flip2CutoutLetterboxHook
 import com.example.flipunlock.hook.system_server.RotationFixHook
 import com.example.flipunlock.hook.system_server.VolumeKeyRemapFixHook
@@ -79,6 +80,7 @@ class Main : XposedModule() {
         ImeBottomSupportHook,           // 设置「全面屏键盘优化」入口: 国际版 IS_INTERNATIONAL_BUILD 硬隐藏解除(scope 需含 com.android.settings)
         ImeNavBarFixHook,               // 输入法底部 48dp 导航栏(⌄/🌐)→高度 0 (scope 需含输入法包)
         CameraFixHook,                  // 相机进程内 multi_display_type→4: 修 flip 外屏相机倒置+黑边(属性1副作用) [2026-08-15 恢复, flip1/2 通用]
+        FilePickerSecurityTipHook,      // [2026-12-10] 文件选择器: 安全中心 provider 缺失时兜底, GET_CONTENT 不再 Unknown authority 崩溃 (scope 需含 com.android.fileexplorer)
         // [2026-11-26 OFF] 用户：相机设置里本来就有「自拍镜像」，不需要模块再补一个 UI。
         //   保留文件便于回退；恢复 = 取消注释 + setprop persist.flipunlock.camera.mirror_entry 1。
         // SelfieMirrorEntryHook,

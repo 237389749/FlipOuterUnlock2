@@ -83,6 +83,7 @@ object Config {
         "persist.flipunlock.native.perm_declare.bypass",
         "persist.flipunlock.native.sc_remap",
         "persist.flipunlock.native.applist",
+        "persist.flipunlock.picker.sc_tip",
     )
 
     // Master switch
@@ -271,6 +272,13 @@ object Config {
     //   提供"列候选 + 读状态 + 改 op"（模块自己没权限读/写别人的 appops）。纯运行时，默认 true。
     val nativeAppList: Boolean
         get() = enabled && raw("persist.flipunlock.native.applist", true)
+    // 文件选择器兜底（2026-12-10）：`com.android.fileexplorer` 的 RecentFragment 在建界面时
+    //   会 `ContentResolver.call("content://com.miui.securitycenter.provider", ...)` 取"安全提示"；
+    //   安全中心卸载后抛 `Unknown authority` → 选择器进程崩 → 浏览器/App 上传点不开。
+    //   开：进程内钩 `SecurityTipUtil.isShowSecurityUiTip`→false + 兜底吞掉该 authority 的 call。
+    //   安全中心装回来会自动跳过（保持原生）。默认 true；scope 需含 com.android.fileexplorer。
+    val filePickerScTip: Boolean
+        get() = enabled && raw("persist.flipunlock.picker.sc_tip", true)
 
     // UI
     // QSTileMinCountFixHook(控制中心编辑磁贴下限→0)开关
